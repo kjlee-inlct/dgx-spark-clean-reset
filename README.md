@@ -1,4 +1,4 @@
-# DGX Spark Clean Reset (v0.4)
+# DGX Spark Clean Reset (v0.5)
 DGX OS, NVIDIA 드라이버, CUDA, SSH 및 네트워크를 유지하는 audit-first 정리 도구.
 
 ## 시작
@@ -39,3 +39,6 @@ DGX 실장비 미검증. 전체 자동 초기화는 운영 수용 전 BLOCKED.
 
 ## v0.4
 정밀 조사 및 백업 비교: [docs/V04.md](docs/V04.md). Python 3.11+ 권장(백업 비교에 필요).
+
+## v0.5
+통합 Wizard: `python3 wizard.py`. 선택한 Docker 대상 실행만 지원하며 전체 초기화는 아직 제한된다. [사용법 및 제한](docs/V05.md).

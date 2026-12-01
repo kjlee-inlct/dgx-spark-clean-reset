@@ -1,0 +1,45 @@
+"""실시간 Docker inventory; 조회 실패는 삭제 가능 판정으로 변환하지 않는다."""
+import json
+import manager as m
+import reset_plan as rp
+from analyzers import system_analyzer as sa,ple_analyzer
+from cleanup.cache_cleanup import candidates
+from core.policy import protect
+
+def details(kind,target):
+    m.docker_command(kind,target)
+    result=json.loads(m.run(m.DOCKER+[kind,"inspect",target],True).stdout)
+    if len(result)!=1: raise ValueError("ambiguous inspect")
+    return result[0]
+
+def collect_docker(config):
+    daemon=rp.daemon_identity()
+    if not daemon: raise ValueError("Docker daemon identity unavailable")
+    result={"daemon":daemon,"resources":[],"errors":[]}
+    for kind,cmd in rp.LISTS.items():
+        try: targets=sorted(set(m.run(m.DOCKER+cmd,True).stdout.split()))
+        except Exception as exc:
+            result["errors"].append({"kind":kind,"error":str(exc)}); continue
+        for target in targets:
+            try:
+                d=details(kind,target)
+                item={"kind":kind,"target":target,"name":d.get("Name"),"class":protect(kind,target,d,config)}
+                if kind=="container":
+                    item.update(image=d.get("Image"),mounts=d.get("Mounts",[]),
+                                running=d.get("State",{}).get("Running"),
+                                restarting=d.get("State",{}).get("Restarting"),
+                                networks=sorted((d.get("NetworkSettings",{}).get("Networks") or {}).keys()))
+                if kind=="network": item["attached"]=sorted((d.get("Containers") or {}).keys())
+                result["resources"].append(item)
+            except Exception as exc: result["errors"].append({"kind":kind,"target":target,"error":str(exc)})
+    if rp.daemon_identity()!=daemon: raise ValueError("daemon changed during inventory")
+    result["status"]="UNVERIFIED" if result["errors"] else "OBSERVED"
+    return result
+
+def collect(config):
+    result={}
+    for key,fn in {"docker":lambda:collect_docker(config),"memory":sa.memory,"kernel":sa.kernel,
+                   "services":sa.services,"ple":ple_analyzer.scan,"cache":candidates}.items():
+        try: result[key]=fn()
+        except Exception as exc: result[key]={"status":"UNVERIFIED","error":str(exc)}
+    return result
