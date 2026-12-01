@@ -8,3 +8,11 @@
 6. 실패/중단 후 journal 검토. 불확실한 작업 자동 재실행 금지.
 7. 재부팅은 운영자 승인 후 수동 수행, 전후 비교.
 8. 결과별 PASS/FAIL/UNVERIFIED/NOT_RUN 기록. 실제 전체 초기화는 별도 승인 및 수용 후 진행.
+
+## v0.9 명령
+- bash scripts/preflight.sh (읽기 전용, 보고서 생성)
+- bash scripts/postflight.sh reports/baseline-XXXX.json (동일 장비 전후 비교)
+- python3 -m acceptance.image_trial BACKUP_DIR ENTRY_INDEX OUTPUT_JSON (dry-run)
+- 위 명령 --apply는 별도 비어 있는 시험 daemon/장비에서만 운영자 승인 후 수행. 원본 daemon ID와 같으면 차단. 시험 image는 남겨 둔다.
+- volume trial은 기존 backup.volume_archive 사용. 운영 데이터 삭제 금지.
+보고서에는 경로/패키지/네트워크 등의 민감 정보가 포함될 수 있다. 공유 전 검토.

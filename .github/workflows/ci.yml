@@ -7,8 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: for f in *.sh tests/*.sh; do bash -n "$f"; done
+      - run: for f in *.sh tests/*.sh scripts/*.sh; do bash -n "$f"; done
       - run: bash tests/test_dry_run.sh
       - run: python3 -m unittest discover -s tests -v
       - run: printf '0\n' | bash manager.sh
       - run: python3 wizard.py --help
+      - run: python3 -m acceptance.runner --help
+      - run: python3 -m acceptance.image_trial --help
