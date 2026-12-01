@@ -1,0 +1,11 @@
+name: CPU safety checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: for f in *.sh tests/*.sh; do bash -n "$f"; done
+      - run: bash tests/test_dry_run.sh

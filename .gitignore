@@ -1,0 +1,5 @@
+reports/
+backups/
+logs/
+*.local.conf
+__pycache__/
