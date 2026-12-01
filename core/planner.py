@@ -43,6 +43,7 @@ def validate(plan,config,remaining=None):
     if plan.get("schema")!=1 or plan.get("policy")!=config or plan.get("mode") not in MODES:
         raise ValueError("plan schema or policy changed")
     docker=plan["docker"]
+    if not docker["items"]: raise ValueError("empty plan")
     items=docker["items"] if remaining is None else remaining
     targets=[(x["kind"],x["target"]) for x in items]
     inv=collect_docker(config)

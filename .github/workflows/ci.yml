@@ -14,3 +14,4 @@ jobs:
       - run: python3 wizard.py --help
       - run: python3 -m acceptance.runner --help
       - run: python3 -m acceptance.image_trial --help
+      - run: printf '0\n' | python3 wizard.py

@@ -27,6 +27,8 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_bac
         if data_backup is not None: backup_gate.check(plan,data_backup)
         print("DRY-RUN: no cleanup performed; supplied backups checked"); return
     if backup is None: raise ValueError("settings backup required")
+    if plan.get("mode") not in ("custom","docker-only") or not items or any(x["kind"]!="image" for x in items):
+        raise ValueError("apply restricted to explicit custom/docker-only image plans")
     bh=backup_digest(backup)
     if data_backup is None: raise ValueError("data backup required")
     dh=backup_gate.check(plan,data_backup)
@@ -68,6 +70,6 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_bac
         import os
         os.close(fd); os.unlink(path)
         rp.save(path,report)
-        session.record(d,"verified",report=Path(path).name)
         print("Report:",path)
         if not absent or not observed or verify.returncode: raise ValueError("verification incomplete")
+        session.record(d,"verified",report=Path(path).name)

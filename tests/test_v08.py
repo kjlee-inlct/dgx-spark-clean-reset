@@ -35,7 +35,7 @@ class ArchiveTests(unittest.TestCase):
 class EngineIntegration(unittest.TestCase):
     def scenario(self,fail=False):
         item={"kind":"image","target":"sha256:"+"a"*64,"identity":"x"}
-        plan={"docker":{"items":[item]},"scope":"test","manual_pending":[]}
+        plan={"mode":"custom","docker":{"items":[item]},"scope":"test","manual_pending":[]}
         state=[{"kind":"image","target":item["target"]}]
         def inventory(*args):
             return {"status":"OBSERVED","resources":list(state)}
