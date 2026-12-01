@@ -1,4 +1,4 @@
-# DGX Spark Clean Reset (v0.9)
+# DGX Spark Clean Reset (v0.9.1)
 DGX OS, NVIDIA 드라이버, CUDA, SSH 및 네트워크를 유지하는 audit-first 정리 도구.
 
 ## 시작
@@ -54,3 +54,6 @@ DGX 실장비 미검증. 전체 자동 초기화는 운영 수용 전 BLOCKED.
 
 ## v0.9
 실장비 읽기 전용 수집: `bash scripts/preflight.sh`. 전후 비교: `bash scripts/postflight.sh BASELINE_JSON`. 별도 빈 시험 daemon 이미지 load 도구 및 릴리스 체크리스트 추가. [실장비 수용](docs/DGX-ACCEPTANCE.md), [인수인계](docs/SESSION-HANDOFF.md).
+
+## v0.9.1
+Volume helper 수정, 모델 저장소 조사 및 독립 모델 트리 백업/복원. [사용법과 제한](docs/V091.md).

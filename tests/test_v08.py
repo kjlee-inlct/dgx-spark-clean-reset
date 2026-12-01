@@ -30,7 +30,7 @@ class ArchiveTests(unittest.TestCase):
     def test_helper(self):
         cmd=helper_command("sha256:"+"a"*64,"example",True)
         self.assertIn("none",cmd); self.assertIn("never",cmd)
-        self.assertIn("type=volume,source=example,target=/data,readonly",cmd)
+        self.assertIn("type=volume,source=example,target=/data,readonly,volume-nocopy",cmd)
 
 class EngineIntegration(unittest.TestCase):
     def scenario(self,fail=False):

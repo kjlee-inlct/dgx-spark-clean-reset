@@ -53,9 +53,9 @@ def archive_inventory(file):
 
 def helper_command(image,volume,readonly):
     # No network, no host bind, no automatic pull. Trusted GNU tar helper required.
-    return m.DOCKER+["run","--rm","--pull","never","--network","none","--read-only",
+    return m.DOCKER+["run","-i","--rm","--pull","never","--network","none","--read-only",
         "--security-opt","no-new-privileges","--mount",
-        "type=volume,source="+volume+",target=/data"+(",readonly" if readonly else ",volume-nocopy"),
+        "type=volume,source="+volume+",target=/data"+(",readonly,volume-nocopy" if readonly else ",volume-nocopy"),
         "--entrypoint","tar",image]
 
 def capture(image,name,path):
