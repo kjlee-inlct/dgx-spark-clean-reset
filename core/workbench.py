@@ -157,7 +157,7 @@ def dispatch(choice,config):
 
 def menu(config):
     while True:
-        print("\n=== DGX Spark Clean Reset v0.9.4 | REVIEW ONLY ===")
+        print("\n=== DGX Spark Clean Reset v0.9.5 | REVIEW ONLY ===")
         for k,(label,status) in MENU.items(): print(f"[{k}] {label} {status}")
         try:
             choice=input("> ").strip().upper()

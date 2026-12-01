@@ -1,7 +1,9 @@
-# v0.9.x 보강 로드맵
-v0.9.1: volume helper 수정, 저장소 탐색, 모델 트리 백업/복원.
-v0.9.2: image restore evidence gate, volume drift, container/network 복구 제약 조사.
-v0.9.3: namespace/PID 증거, 격리 파일 backup 일치 검증, cache 회수 검토, filesystem delta, 설정 provenance, Conda 조사.
-v0.9.4: 통합 조회/계획 메뉴, 상태 분류, gate review, full/keep-models apply 차단 및 회귀 테스트.
-v0.9.5+: 실제 container/volume/network 복구 및 안전한 정리, PLE/host reclaim, live settings rollback, hardware evidence. Full reset engine 미완.
-실장비 수용 NOT_RUN. Production NOT_CERTIFIED.
+# v0.9.x 로드맵 (v0.9.5)
+v0.9.1 저장소 탐색/모델 트리 백업; v0.9.2 복원 증거/volume drift; v0.9.3 namespace/공간/설정 조사; v0.9.4 통합 검토 UI.
+v0.9.5 제한된 network 재생성 시험, container rootfs import 시험, bind mount 조사 및 문서 정합성. Docker 전체 정리 미완.
+v0.9.6 PLE/host 실제 공간 회수 계약 및 실행.
+v0.9.7 사용자 설정 원복 및 rollback.
+v0.9.8 통합 실행 엔진 및 남은 Docker 복구/삭제 계약.
+v0.9.9 실장비 수용 및 결함 수정. v1.0 수용 이후.
+미완 Docker: container 완전 재생성, volume writer fencing/삭제 gate, network 원본 복구/삭제 gate, 일반 bind backup, build cache 정리.
+실장비 NOT_RUN. Full reset BLOCKED. Production NOT_CERTIFIED.

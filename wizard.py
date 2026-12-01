@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DGX Spark Clean Reset Wizard v0.9.4 — 명시적 선택 및 검토."""
+"""DGX Spark Clean Reset Wizard v0.9.5 — 명시적 선택 및 검토."""
 import argparse
 import json
 import sys

@@ -16,3 +16,6 @@
 - 위 명령 --apply는 별도 비어 있는 시험 daemon/장비에서만 운영자 승인 후 수행. 원본 daemon ID와 같으면 차단. 시험 image는 남겨 둔다.
 - volume trial은 기존 backup.volume_archive 사용. 운영 데이터 삭제 금지.
 보고서에는 경로/패키지/네트워크 등의 민감 정보가 포함될 수 있다. 공유 전 검토.
+
+## v0.9.5 추가 수용 항목 (NOT_RUN)
+별도 빈 disposable daemon에서 network_trial 및 rootfs_trial을 수행한다. network 설정 비교와 rootfs import ID 확인은 전체 container/network 복구 인증이 아니다. Bind mount 경로 및 데이터 백업 범위를 검토한다. Volume drift 결과만으로 삭제하지 않는다. 시험 자원 보존. TEST-PLAN.md 및 FEATURE-MATRIX.md 참조.

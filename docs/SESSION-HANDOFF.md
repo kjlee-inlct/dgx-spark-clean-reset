@@ -1,14 +1,7 @@
-# Permanent handoff v0.9.4
-Repository main. Read README, ROADMAP, SAFETY-CONTRACT, DGX-ACCEPTANCE and RELEASE-CHECKLIST.
-Run CPU tests before changes. Do not claim hardware pass from mocks or reports without observed evidence.
-First operator step: bash scripts/preflight.sh on DGX as ordinary user. Review sensitive output before sharing; do not commit reports.
-Actual cleanup remains restricted by existing Wizard gate. Never expand delete scope solely because backup exists or a trial report is present.
-Next: inspect baseline, reconcile actual PLE and Docker provenance, perform isolated recovery trials, fix defects, then assess v1.0. No automatic reboot.
-
-Read docs/V091.md and ROADMAP.md for remaining patch series. No actual hardware evidence yet.
-
-Read docs/V092.md; image deletion requires matching restore evidence. Volume deletion remains blocked.
-
-Read docs/V093.md. Namespace observations and matching backup do not authorize purge. Next integrate read-only review into Wizard; hardware evidence required before expanding destructive scope.
-
-Read docs/V094.md. Integrated review only, actual full reset remains blocked. Next solve recovery/reclamation gaps and obtain actual DGX evidence.
+# Permanent handoff v0.9.5
+Repository kjlee-inlct/dgx-spark-clean-reset, main. Fetch current HEAD and CI before work.
+Read README, ROADMAP, FEATURE-MATRIX, SAFETY-CONTRACT, TEST-PLAN, RECOVERY-PROCEDURE, DGX-ACCEPTANCE, RELEASE-CHECKLIST, V095.
+Current source: review wizard; image-only conditional deletion; volume backup/trial/drift; network recreate trial (limited); rootfs export/import trial (not full container); bind inventory; host evidence/backup.
+No DGX access or real Docker recovery evidence yet. Operator first step: bash scripts/preflight.sh; review sensitive reports before sharing.
+Next v0.9.6 host/PLE reclaim; remaining Docker complete recovery and writer fencing must remain tracked, not silently marked done. v0.9.7 settings, v0.9.8 integration, v0.9.9 acceptance.
+Do not expand delete scope based on mocked tests or local report alone. No automatic reboot. Commit source/tests/docs and verify CI exact SHA.
