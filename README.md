@@ -1,25 +1,35 @@
-# DGX Spark Clean Reset (v0.1)
-DGX OS를 재설치하지 않고 AI 실험 환경을 정리하기 위한 audit-first 도구.
-NVIDIA 드라이버, CUDA, Docker Engine, SSH, 네트워크, 사용자 소스는 기본 보호한다.
+# DGX Spark Clean Reset (v0.2)
+DGX OS, NVIDIA 드라이버, CUDA, SSH 및 네트워크를 유지하는 audit-first 정리 도구.
 
-## 사용 순서
+## 시작
 ```bash
+bash manager.sh
 bash audit.sh
-bash verify.sh
 bash backup.sh
-bash clean.sh --docker-only
-bash clean.sh --ple-only
+bash verify.sh
 ```
-기본은 dry-run. config.conf를 참고해 검토한 대상을 개별 지정한다.
-Docker 삭제 예: `bash clean.sh --docker-only --container FULL_CONTAINER_ID --apply`.
-이미지, 볼륨도 각각 --image, --volume으로 지정한다. --apply는 터미널에서 확인 문자열을 요구한다.
-컨테이너는 먼저 운영자가 정상 종료해야 한다. 볼륨은 별도 백업 필수.
-PLE 파일은 발견만 한다. 실제 파일 매핑, 서비스, 마운트, 소유권 확인 전 자동 삭제하지 않는다.
---full 및 --keep-models는 계획 전용이며 apply는 차단된다.
-backup.sh는 시스템 설정 일부만 백업하며 모델/볼륨/소스의 완전한 백업이 아니다.
-restore.sh는 백업 검증 및 수동 복구 안내만 제공한다.
-reports/ backups/는 민감할 수 있으므로 외부 공유 전 검토한다.
+메뉴는 조회/계획 전용이다. 실제 적용은 개별 CLI로만 가능하다.
+```bash
+bash manager.sh docker volume example_data
+bash manager.sh docker volume example_data --apply
+bash manager.sh file ple /home/USER/model.ple
+bash manager.sh service ollama.service
+bash manager.sh plan --keep-models
+```
+--apply는 대화형 승인 필요. Docker는 로컬 소켓만 사용하며 강제 삭제하지 않는다.
+파일은 일반 사용자 HOME의 검토된 단일 파일만 같은 디렉터리 아래 격리한다.
+lsof 및 운영자의 전체 매핑 확인이 필요하다. 격리는 공간을 확보하지 않으며 수동 복원/삭제가 필요하다.
+다른 사용자 프로세스 확인은 일반 사용자 lsof만으로 보장되지 않는다.
+서비스 적용은 이름이 허용된 user systemd unit만 가능하다.
+시스템 서비스, 커널 변경, 일괄 초기화 및 재부팅은 자동 실행하지 않는다.
+기존 clean.sh는 호환용 개별 Docker 삭제 및 계획 스크립트다.
+backup.sh는 일부 설정만 백업한다. Docker volume/모델/Git 작업은 별도 백업 필요.
+restore.sh는 검증 및 수동 복구 안내만 한다.
+config.conf는 설명용. reports/ backups/ logs/는 민감 정보 포함 가능, 공개 금지.
 
-## 상태
-v0.1: 조사, 개별 Docker 삭제, 설정 백업, 검증 기반. DGX 실장비 미검증.
-상세 수용 기준은 docs/ROADMAP.md 참조.
+## 검증
+```bash
+bash tests/test_dry_run.sh
+python3 -m unittest discover -s tests -v
+```
+DGX 실장비 미검증. 전체 자동 초기화는 운영 수용 전 BLOCKED.

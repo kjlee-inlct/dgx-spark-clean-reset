@@ -1,13 +1,11 @@
-# 수용 기준 및 로드맵
-- P0: read-only audit; 권한 부족/timeout을 미확인으로 기록. 실제 PLE 경로 및 서비스 확인.
-- P1: 설정, 모델, Docker volume, Git 미커밋 작업 별도 백업 및 복구 검증.
-- P2: 정확한 AI 서비스만 종료/자동 시작 차단. NVIDIA 기본 서비스 보호.
-- P3: 로컬 Docker 명시적 대상만 삭제; 공유 볼륨 및 bind mount 보호. v0.1 개별 삭제 구현, 일괄 삭제 미구현.
-- P4: PLE 실제 파일, mmap, page cache, 마운트, 모델 캐시 조사. 매핑 해제 후 명시적 파일 목록으로 정리하는 기능은 후속 개발.
-- P5: sysctl, hugepages, GRUB, fstab, systemd 사용자 변경분을 기준 백업과 비교 후 원복. 자동 원복 금지.
-- P6: 운영자 승인 후 재부팅. 자동 reboot 금지.
-- P7: GPU, CUDA, container GPU, SSH, 네트워크, DGX Dashboard 및 잔존 데이터 검증. 미확인 항목은 PASS 처리하지 않는다.
-
-v0.1은 P0 및 P3 일부 구현, P1/P7 부분 구현. 나머지는 BLOCKED: 실장비 증거 필요.
-PLE라는 이름만으로 파일을 삭제하거나 커널 설정을 변경하지 않는다.
-실장비 테스트는 운영자가 실행하며 CI는 가짜 환경/문법 검증만 수행한다.
+# v0.2 수용 상태
+- P0: audit 및 대화형 디스크/메모리 조회 구현; 실제 PLE 매핑 및 전체 마운트 조사 미완.
+- P1: 일부 설정 백업 및 checksum 검증; 모델/volume/소스 백업 미완.
+- P2: 허용된 사용자 AI unit disable/stop 구현; 시스템 unit 및 자동 시작 경로 전수 조사 필요.
+- P3: 개별 Docker container/image/volume/network 삭제 구현; 전체 일괄 삭제 및 기본 리소스 식별 미완.
+- P4: HOME 내부 검토된 PLE/model 일반 파일 격리 구현; 전체 프로세스 매핑 확인, 외부 경로 및 실제 공간 회수 미완.
+- P5: 커널 설정 조회, 수동 비교 안내; 원복 자동화 미구현.
+- P6: 운영자 재부팅만 허용.
+- P7: 기본 verify 및 JSONL 작업 기록; 초기화 전후 정량 비교 및 실장비 수용 미완.
+메뉴 1~10/B/R/V/L/0 구현. 전체 실행은 계획 전용.
+CI는 CPU 안전성 테스트만 검증한다. 운영 릴리스는 BLOCKED.
