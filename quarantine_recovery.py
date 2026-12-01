@@ -35,6 +35,7 @@ def act(raw,purge=False,apply=False):
         raise ValueError("restore destination exists")
     print("PLAN", "PURGE" if purge else "RESTORE",p,"->",source if not purge else "(irreversible)")
     if not apply: return
+    if purge: raise ValueError("purge blocked pending global mapping evidence")
     if not m.approve(("PURGE " if purge else "RESTORE ")+str(p)+str(identity)):
         raise ValueError("cancelled")
     if purge:

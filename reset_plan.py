@@ -63,19 +63,7 @@ def execute(plan,apply=False):
     validate(plan)
     print(json.dumps(plan,indent=2))
     if not apply: return
-    if not m.approve("Docker batch "+digest(plan)+"; backups and system dependencies reviewed"):
-        raise ValueError("cancelled")
-    validate(plan)
-    # Stop on first error; earlier completed deletions cannot be rolled back.
-    for item in plan["items"]:
-        kind,target=item["kind"],item["target"]
-        if daemon_identity()!=plan["daemon"] or inspect(kind,target)!=item:
-            raise ValueError("target drift")
-        m.log("batch_intent",item=item)
-        try: m.run(m.docker_command(kind,target))
-        except Exception:
-            m.log("batch_failed",item=item); raise
-        m.log("batch_done",item=item)
+    raise ValueError("Use wizard.py execute with reviewed plan and backup")
 
 def snapshot():
     data={"docker":{},"disk_free_bytes":shutil.disk_usage(Path.home()).free}

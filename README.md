@@ -1,4 +1,4 @@
-# DGX Spark Clean Reset (v0.5)
+# DGX Spark Clean Reset (v0.6)
 DGX OS, NVIDIA 드라이버, CUDA, SSH 및 네트워크를 유지하는 audit-first 정리 도구.
 
 ## 시작
@@ -8,10 +8,10 @@ bash audit.sh
 bash backup.sh
 bash verify.sh
 ```
-메뉴는 조회/계획 전용이다. 실제 적용은 개별 CLI로만 가능하다.
+메뉴는 조회/계획 전용이다. Docker 실제 적용은 Wizard에서만 가능하다. 기존 개별 CLI는 계획 전용이다.
 ```bash
 bash manager.sh docker volume example_data
-bash manager.sh docker volume example_data --apply
+python3 wizard.py --help
 bash manager.sh file ple /home/USER/model.ple
 bash manager.sh service ollama.service
 bash manager.sh plan --keep-models
@@ -42,3 +42,6 @@ DGX 실장비 미검증. 전체 자동 초기화는 운영 수용 전 BLOCKED.
 
 ## v0.5
 통합 Wizard: `python3 wizard.py`. 선택한 Docker 대상 실행만 지원하며 전체 초기화는 아직 제한된다. [사용법 및 제한](docs/V05.md).
+
+## v0.6
+호스트 캐시/venv 격리, 로컬 사용자 서비스 상태 복구, 설정 staging 및 기존 삭제 경로 제한. [사용법 및 제한](docs/V06.md). 이전 버전의 apply 예시는 v0.6 정책으로 대체된다.

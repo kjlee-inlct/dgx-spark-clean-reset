@@ -47,6 +47,7 @@ def validate(plan,config,remaining=None):
     targets=[(x["kind"],x["target"]) for x in items]
     inv=collect_docker(config)
     if inv["daemon"]!=docker["daemon"]: raise ValueError("daemon drift")
+    if inv.get("status")!="OBSERVED": raise ValueError("incomplete Docker inventory")
     if targets: check_selection(inv,targets,plan["mode"])
     for item in items:
         if rp.inspect(item["kind"],item["target"])!=item: raise ValueError("target drift")

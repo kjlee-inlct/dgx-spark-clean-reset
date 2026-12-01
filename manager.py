@@ -82,6 +82,7 @@ def quarantine(raw, category, apply=False):
     p, identity = file_plan(raw, category)
     if not apply:
         return
+    raise ValueError("PLE/model apply blocked pending global mapping evidence")
     if not approve(str(p)+str(identity)):
         raise ValueError("취소")
     # lsof가 없거나 권한/조회 오류가 나면 작업하지 않는다.
@@ -107,20 +108,7 @@ def docker_remove(kind,target,apply=False):
     print("PLAN",shlex.join(cmd))
     if not apply:
         return
-    # 시스템/공유 리소스 자동 분류 불가: 개별 검토 필수.
-    info = run(DOCKER+[kind,"inspect",target],True)
-    data = json.loads(info.stdout)[0]
-    print("ID/name:",data.get("Id",data.get("Name")))
-    print("Labels:",data.get("Labels") or data.get("Config",{}).get("Labels"))
-    if kind == "network" and data.get("Name") in ("bridge","host","none"):
-        raise ValueError("기본 네트워크 보호")
-    if kind == "container" and data.get("State",{}).get("Running"):
-        raise ValueError("컨테이너 먼저 정상 종료")
-    if not approve("백업 및 기본 서비스 제외 확인 "+shlex.join(cmd)):
-        raise ValueError("취소")
-    log("docker_intent",command=cmd)
-    run(cmd)
-    log("docker_done",command=cmd)
+    raise ValueError("Use wizard.py execute with reviewed plan and backup")
 
 def service_plan(unit, apply=False):
     if not re.fullmatch(r"(ollama|vllm|open-webui|orcarouter|blazux)([-@][a-zA-Z0-9_.-]+)?\.service",unit):
@@ -128,13 +116,7 @@ def service_plan(unit, apply=False):
     cmd=["systemctl","--user","disable","--now",unit]
     print("PLAN",shlex.join(cmd))
     if apply:
-        info=run(["systemctl","--user","show",unit,"-p","FragmentPath","-p","LoadState"],True)
-        print(info.stdout)
-        if "LoadState=loaded" not in info.stdout or not approve(shlex.join(cmd)):
-            raise ValueError("미확인 또는 취소")
-        log("service_intent",unit=unit)
-        run(cmd)
-        log("service_done",unit=unit)
+        raise ValueError("Use cleanup.service_cleanup capture/stop with reviewed state")
 
 def overview(keep_models=False):
     print("PLAN: audit -> backup -> stop reviewed AI services -> remove selected Docker resources")

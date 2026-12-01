@@ -33,9 +33,4 @@ case "$kind" in
 esac
 printf 'PLAN: docker --host unix:///var/run/docker.sock'; printf ' %q' "${cmd[@]}"; printf '\n'
 [[ $apply == 1 ]] || exit 0
-[[ -t 0 && -t 1 ]] || die 'Interactive terminal required'
-echo 'Ensure local Docker target is backed up, unused, and not a system dependency.'
-read -r -p "Type DELETE $target: " answer
-[[ $answer == "DELETE $target" ]] || die 'Cancelled'
-# 명시적인 로컬 소켓, 강제 삭제 없음. Docker가 사용 중인 대상을 거부한다.
-env -u DOCKER_CONTEXT -u DOCKER_HOST docker --host unix:///var/run/docker.sock "${cmd[@]}"
+die "Use wizard.py execute with reviewed plan and backup"
