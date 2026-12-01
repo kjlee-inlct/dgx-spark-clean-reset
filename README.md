@@ -1,4 +1,4 @@
-# DGX Spark Clean Reset (v0.7)
+# DGX Spark Clean Reset (v0.8)
 DGX OS, NVIDIA 드라이버, CUDA, SSH 및 네트워크를 유지하는 audit-first 정리 도구.
 
 ## 시작
@@ -48,3 +48,6 @@ DGX 실장비 미검증. 전체 자동 초기화는 운영 수용 전 BLOCKED.
 
 ## v0.7
 실제 Docker 이미지 archive 및 단일 PLE/모델 파일 백업, 복원, 삭제 게이트 추가. 컨테이너/volume/network 삭제는 복구 구현 전 차단. [사용법 및 제한](docs/V07.md).
+
+## v0.8
+제한된 local volume archive/새 volume 복원 시험 및 container rootfs export 도구, mocked engine 통합 테스트 추가. [사용법](docs/V08.md), [안전 계약](docs/SAFETY-CONTRACT.md), [실장비 수용](docs/DGX-ACCEPTANCE.md). 삭제 허용 범위는 v0.7과 동일.

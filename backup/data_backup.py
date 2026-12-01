@@ -100,7 +100,10 @@ def verify(directory):
         seen.add(p.name)
         if row["coverage"]=="IMAGE_ARCHIVE":
             image_identity(p,row["item"]["target"])
-        elif row["coverage"] not in ("METADATA_ONLY","HOST_FILE"):
+        elif row["coverage"]=="VOLUME_ARCHIVE":
+            from backup.volume_archive import archive_inventory
+            if rp.digest(archive_inventory(p))!=row["inventory_digest"]: raise ValueError("volume inventory mismatch")
+        elif row["coverage"] not in ("METADATA_ONLY","HOST_FILE","ROOTFS_EXPORT"):
             raise ValueError("unknown coverage")
     return manifest
 

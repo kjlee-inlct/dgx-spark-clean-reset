@@ -23,7 +23,9 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_bac
     print("PLAN",ph,"scope:",plan["scope"])
     if not apply:
         planner.validate(plan,config)
-        print("DRY-RUN: no cleanup performed"); return
+        if backup is not None: backup_digest(backup)
+        if data_backup is not None: backup_gate.check(plan,data_backup)
+        print("DRY-RUN: no cleanup performed; supplied backups checked"); return
     if backup is None: raise ValueError("settings backup required")
     bh=backup_digest(backup)
     if data_backup is None: raise ValueError("data backup required")
@@ -45,6 +47,7 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_bac
             session.record(d,"start",plan=ph,backup=bh,data_backup=dh)
         for i in range(pos,len(items)):
             planner.validate(plan,config,items[i:])
+            if backup_digest(backup)!=bh: raise ValueError("settings backup drift")
             if backup_gate.check(plan,data_backup)!=dh: raise ValueError("data backup drift")
             item=items[i]
             session.record(d,"intent",index=i,item=item)
