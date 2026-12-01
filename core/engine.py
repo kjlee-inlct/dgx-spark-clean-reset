@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import manager as m
 import reset_plan as rp
-from core import planner,session
+from core import planner,session,backup_gate
 
 def backup_digest(directory):
     d=Path(directory)
@@ -17,7 +17,7 @@ def backup_digest(directory):
     # settings backup is not Docker data backup.
     return actual
 
-def run_plan(plan,config,directory,backup=None,apply=False,resume=False):
+def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_backup=None):
     ph=rp.digest(plan)
     items=plan["docker"]["items"]
     print("PLAN",ph,"scope:",plan["scope"])
@@ -26,23 +26,26 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False):
         print("DRY-RUN: no cleanup performed"); return
     if backup is None: raise ValueError("settings backup required")
     bh=backup_digest(backup)
+    if data_backup is None: raise ValueError("data backup required")
+    dh=backup_gate.check(plan,data_backup)
     with session.locked(directory) as d:
         rows=session.history(d)
         if rows and not resume: raise ValueError("existing session; use --resume after review")
         pos=session.progress(rows,ph,len(items))
-        if rows and rows[0].get("backup")!=bh: raise ValueError("backup changed")
+        if rows and (rows[0].get("backup")!=bh or rows[0].get("data_backup")!=dh): raise ValueError("backup changed")
         before=planner.validate(plan,config,items[pos:])
         existing={(x["kind"],x["target"]) for x in before["resources"]}
         if any((x["kind"],x["target"]) in existing for x in items[:pos]):
             raise ValueError("completed target reappeared")
-        print("Settings backup verified only. Separate Docker data/model backup and service dependency review required.")
+        print("Image archive and settings checksum verified; actual restore test and dependency review required.")
         if not m.approve("Wizard "+ph+" separate data backup and dependencies reviewed"):
             raise ValueError("cancelled")
         if not rows:
             rp.save(d/"before.json",rp.snapshot())
-            session.record(d,"start",plan=ph,backup=bh)
+            session.record(d,"start",plan=ph,backup=bh,data_backup=dh)
         for i in range(pos,len(items)):
             planner.validate(plan,config,items[i:])
+            if backup_gate.check(plan,data_backup)!=dh: raise ValueError("data backup drift")
             item=items[i]
             session.record(d,"intent",index=i,item=item)
             m.run(m.docker_command(item["kind"],item["target"]))

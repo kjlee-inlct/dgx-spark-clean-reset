@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DGX Spark Clean Reset Wizard v0.5 — 명시적 선택 및 검토."""
+"""DGX Spark Clean Reset Wizard v0.7 — 명시적 선택 및 검토."""
 import argparse
 import json
 import sys
@@ -37,14 +37,14 @@ def main():
     sub=p.add_subparsers(dest="action")
     a=sub.add_parser("inventory"); a.add_argument("output")
     a=sub.add_parser("plan"); a.add_argument("output"); a.add_argument("--mode",choices=MODES,default="custom"); a.add_argument("--target",nargs=2,action="append",required=True)
-    a=sub.add_parser("execute"); a.add_argument("plan"); a.add_argument("--session",required=True); a.add_argument("--backup"); a.add_argument("--apply",action="store_true"); a.add_argument("--resume",action="store_true")
+    a=sub.add_parser("execute"); a.add_argument("plan"); a.add_argument("--session",required=True); a.add_argument("--backup"); a.add_argument("--data-backup"); a.add_argument("--apply",action="store_true"); a.add_argument("--resume",action="store_true")
     a=sub.add_parser("status"); a.add_argument("session")
     a=p.parse_args()
     try:
         config=load_config(a.config)
         if a.action=="inventory": rp.save(a.output,inventory.collect(config))
         elif a.action=="plan": rp.save(a.output,planner.build(a.mode,[tuple(x) for x in a.target],config))
-        elif a.action=="execute": engine.run_plan(rp.load(a.plan),config,a.session,a.backup,a.apply,a.resume)
+        elif a.action=="execute": engine.run_plan(rp.load(a.plan),config,a.session,a.backup,a.apply,a.resume,a.data_backup)
         elif a.action=="status": print(json.dumps(session.history(Path(a.session)),indent=2))
         else: interactive(config)
         return 0
