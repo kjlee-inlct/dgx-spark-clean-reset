@@ -1,0 +1,68 @@
+"""파일 매핑 후보 및 명시적 파일의 device/inode 기반 조사."""
+import os
+from pathlib import Path
+import re
+import stat
+
+HEADER=re.compile(r"^[0-9a-f]+-[0-9a-f]+\s+")
+METRICS={"Size","Rss","Pss","Shared_Clean","Shared_Dirty","Private_Clean","Private_Dirty","Swap"}
+
+def parse_maps(text, smaps=False):
+    """maps/smaps의 매핑 범위와 KiB 단위 메트릭을 분리한다."""
+    entries=[]
+    current=None
+    for line in text.splitlines():
+        if HEADER.match(line):
+            fields=line.split(None,5)
+            if len(fields)<5: raise ValueError("invalid mapping")
+            start,end=map(lambda v:int(v,16),fields[0].split("-"))
+            major,minor=map(lambda v:int(v,16),fields[3].split(":"))
+            current={"start":start,"end":end,"permissions":fields[1],"offset":int(fields[2],16),
+                     "device":[major,minor],"inode":int(fields[4]),"path":fields[5] if len(fields)>5 else "",
+                     "metrics_kib":{}}
+            entries.append(current)
+        elif smaps and current is not None and ":" in line:
+            key,value=line.split(":",1)
+            if key in METRICS:
+                current["metrics_kib"][key]=int(value.split()[0])
+    return entries
+
+def is_candidate(entry):
+    """이름 기반 후보는 PLE 확정 증거가 아니다."""
+    path=entry["path"].removesuffix(" (deleted)").lower()
+    return bool(entry["inode"] and (path.endswith((".ple",".mmap",".safetensors",".gguf")) or
+                                    "ple" in Path(path).name))
+
+def scan(proc=Path("/proc"), target=None, detailed=False):
+    """권한 오류, 종료 경쟁, PID namespace 한계를 명시한다."""
+    identity=None
+    if target is not None:
+        s=Path(target).stat()
+        if not stat.S_ISREG(s.st_mode): raise ValueError("regular file required")
+        identity=([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)
+    result={"matches":[],"fd_matches":[],"errors":[],"pids_seen":0,"scope":"visible PID namespace",
+            "complete":False,"target":str(target) if target else None}
+    for p in sorted(proc.iterdir(),key=lambda x:x.name):
+        if not p.name.isdecimal(): continue
+        result["pids_seen"]+=1
+        try:
+            rows=parse_maps((p/("smaps" if detailed else "maps")).read_text(),detailed)
+            for row in rows:
+                if ((row["device"],row["inode"])==identity if identity else is_candidate(row)):
+                    result["matches"].append({"pid":int(p.name),**row})
+        except (OSError,ValueError) as exc:
+            result["errors"].append({"pid":p.name,"source":"maps/smaps","error":str(exc)})
+        if identity:
+            try:
+                for fd in (p/"fd").iterdir():
+                    try:
+                        s=fd.stat()
+                        if ([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)==identity:
+                            result["fd_matches"].append({"pid":int(p.name),"fd":fd.name})
+                    except OSError as exc:
+                        result["errors"].append({"pid":p.name,"source":"fd","error":str(exc)})
+            except OSError as exc:
+                result["errors"].append({"pid":p.name,"source":"fd directory","error":str(exc)})
+    result["observed_pss_kib"]=sum(x["metrics_kib"].get("Pss",0) for x in result["matches"]) if detailed else None
+    result["note"]="Snapshot only; no absence proof, no global PLE residency claim; shared RSS may be double-counted."
+    return result

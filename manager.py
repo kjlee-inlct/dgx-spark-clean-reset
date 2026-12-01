@@ -151,7 +151,7 @@ def menu():
             if choice=="0": return
             if choice=="1": run(["bash",str(ROOT/"audit.sh")])
             elif choice=="2": run(["df","-hT"]); run(["du","-xhd1",str(Path.home())])
-            elif choice=="3": run(["free","-h"]); run(["cat","/proc/meminfo"]); run(["findmnt"])
+            elif choice=="3": run([sys.executable,str(ROOT/"analyze.py"),"memory"]); run([sys.executable,str(ROOT/"analyze.py"),"ple"])
             elif choice=="4":
                 run(DOCKER+["system","df","-v"])
                 kind=input("container/image/volume/network (blank cancels): ").strip()
@@ -159,10 +159,10 @@ def menu():
             elif choice in ("5","6"):
                 raw=input("Absolute file path (blank cancels): ")
                 if raw: quarantine(raw,"ple" if choice=="5" else "model")
-            elif choice=="7": service_plan(input("User AI unit: "))
+            elif choice=="7": run([sys.executable,str(ROOT/"analyze.py"),"services"]); unit=input("User AI unit (blank cancels): "); service_plan(unit) if unit else None
             elif choice=="8":
                 print("Manual compare only; do not overwrite defaults.")
-                run(["cat","/proc/cmdline"]); run(["sysctl","vm.nr_hugepages","vm.swappiness"])
+                run([sys.executable,str(ROOT/"analyze.py"),"kernel"])
             elif choice in ("9","10"): overview(choice=="9")
             elif choice=="B": run(["bash",str(ROOT/"backup.sh")])
             elif choice=="R": run(["bash",str(ROOT/"restore.sh"),input("Backup directory: ")])
