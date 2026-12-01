@@ -42,7 +42,8 @@ class BackupTests(unittest.TestCase):
         item={"kind":"image","target":"i"}
         plan={"docker":{"daemon":"d","items":[item]}}
         verify.return_value={"plan":rp.digest(plan),"daemon":"d","entries":[{"item":item,"coverage":"IMAGE_ARCHIVE"}]}
-        self.assertEqual(g.check(plan,"unused"),rp.digest(verify.return_value))
+        with patch("core.backup_gate.image_evidence",return_value="trial"):
+            self.assertEqual(g.check(plan,"unused"),rp.digest({"manifest":verify.return_value,"restore_evidence":["trial"]}))
         verify.return_value["daemon"]="other"
         with self.assertRaises(ValueError): g.check(plan,"unused")
     @patch("core.engine.backup_digest",return_value="hash")

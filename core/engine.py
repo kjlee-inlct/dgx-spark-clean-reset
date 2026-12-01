@@ -39,7 +39,7 @@ def run_plan(plan,config,directory,backup=None,apply=False,resume=False,data_bac
         existing={(x["kind"],x["target"]) for x in before["resources"]}
         if any((x["kind"],x["target"]) in existing for x in items[:pos]):
             raise ValueError("completed target reappeared")
-        print("Image archive and settings checksum verified; actual restore test and dependency review required.")
+        print("Image archive, restore evidence and settings checksum verified; operator dependency review required.")
         if not m.approve("Wizard "+ph+" separate data backup and dependencies reviewed"):
             raise ValueError("cancelled")
         if not rows:

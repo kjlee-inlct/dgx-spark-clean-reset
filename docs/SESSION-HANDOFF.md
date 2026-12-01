@@ -1,4 +1,4 @@
-# Permanent handoff v0.9.1
+# Permanent handoff v0.9.2
 Repository main. Read README, ROADMAP, SAFETY-CONTRACT, DGX-ACCEPTANCE and RELEASE-CHECKLIST.
 Run CPU tests before changes. Do not claim hardware pass from mocks or reports without observed evidence.
 First operator step: bash scripts/preflight.sh on DGX as ordinary user. Review sensitive output before sharing; do not commit reports.
@@ -6,3 +6,5 @@ Actual cleanup remains restricted by existing Wizard gate. Never expand delete s
 Next: inspect baseline, reconcile actual PLE and Docker provenance, perform isolated recovery trials, fix defects, then assess v1.0. No automatic reboot.
 
 Read docs/V091.md and ROADMAP.md for remaining patch series. No actual hardware evidence yet.
+
+Read docs/V092.md; image deletion requires matching restore evidence. Volume deletion remains blocked.

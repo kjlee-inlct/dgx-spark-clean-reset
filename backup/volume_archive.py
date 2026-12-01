@@ -104,7 +104,8 @@ def trial(directory,apply=False):
         after=Path(tmp)/"restored.tar"; capture(image,name,after)
         if archive_inventory(after)!=expected: raise ValueError("round-trip mismatch")
     if rp.daemon_identity()!=daemon: raise ValueError("daemon drift")
-    rp.save(d/("trial-"+name+".json"),{"status":"OBSERVED_ROUNDTRIP","volume":name,
+    rp.save(d/("trial-"+name+".json"),{"schema":1,"status":"OBSERVED_ROUNDTRIP","volume":name,
+        "source_daemon":manifest["daemon"],"source_volume":manifest["volume"],"manifest_sha256":rp.digest(manifest),
         "daemon":daemon,"archive_sha256":row["sha256"],"inventory_digest":rp.digest(expected)})
     print("Round-trip observed; original volume untouched; trial retained.")
 
