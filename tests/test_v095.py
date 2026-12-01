@@ -17,14 +17,16 @@ class DockerRecoveryTests(unittest.TestCase):
     def test_network_gateway(self):
         d=network(); d["IPAM"]["Config"][0]["Gateway"]="192.168.0.1"
         with self.assertRaises(ValueError): network_trial.spec(d)
+    @patch("recovery.rootfs_trial.artifact")
     @patch("recovery.rootfs_trial.private_dir")
     @patch("recovery.rootfs_trial.verify")
     @patch("recovery.rootfs_trial.rp.daemon_identity",return_value="d")
     @patch("recovery.rootfs_trial.subprocess.run")
-    def test_import_same_daemon(self,run,daemon,verify,directory):
-        verify.return_value={"daemon":"d","entries":[{"coverage":"ROOTFS_EXPORT"}]}
+    def test_import_same_daemon(self,run,daemon,verify,directory,artifact):
+        verify.return_value={"daemon":"d","entries":[{"coverage":"ROOTFS_EXPORT","file":"rootfs.tar"}]}
         with self.assertRaises(ValueError): rootfs_trial.trial("unused","unused",True)
         run.assert_not_called()
+        artifact.assert_called_once_with(directory.return_value,"rootfs.tar")
     @patch("core.backup_gate.verify")
     def test_volume_still_blocked(self,verify):
         item={"kind":"volume","target":"v"}; plan={"docker":{"daemon":"d","items":[item]}}
