@@ -60,4 +60,20 @@ class WizardEvidenceTests(unittest.TestCase):
     def test_single_digit(self,dispatch):
         with patch("builtins.input",side_effect=["1","0"]): workbench.menu({})
         dispatch.assert_called_once_with("01",{})
+    @patch("core.wizard_evidence.target_report",return_value={"authorization":"BLOCKED"})
+    def test_mode_refreshes_targets(self,observe):
+        prev={"authorization":"BLOCKED","targets":[{"path":"/tmp/model","evidence":{"status":"NOT_OBSERVED"}}]}
+        result=ev.mode_report("ple-only",{},prev)
+        observe.assert_called_once_with(["/tmp/model"])
+        self.assertEqual(result["evidence_reuse"],"PATHS_ONLY_FRESH_OBSERVATION")
+        self.assertEqual(result["authorization"],"BLOCKED")
+        self.assertFalse(result["execution_plan"])
+    def test_keep_mode_network_not_authorized(self):
+        r=ev.mode_report("keep-models",{})
+        self.assertEqual(r["preservation"]["networks"],"NO_DELETE_AUTHORIZATION")
+    @patch("core.wizard_evidence.sd.scan")
+    def test_invalid_root_not_scanned(self,scan):
+        result=ev.storage_report(["relative"],{})
+        scan.assert_not_called()
+        self.assertEqual(result["roots"][0]["discovery"]["status"],"UNVERIFIED")
 if __name__=="__main__": unittest.main()

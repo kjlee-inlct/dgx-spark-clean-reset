@@ -130,8 +130,14 @@ def pick_backup():
         return str(rows[0])
     return ask("Backup directory (explicit path)")
 
-def pick_local_report():
-    rows=ev.choose(sorted(ev.report_dir().glob("*.json")),"Select report",str)
+def pick_local_report(pattern="*.json",optional=False):
+    choices=[p for p in sorted(ev.report_dir().glob(pattern)) if p.is_file() and not p.is_symlink()]
+    rows=ev.choose(choices,"Select report",str)
+    if not rows and optional: return None
+    if not rows:
+        p=Path(ask("Existing JSON path"))
+        if not p.is_file() or p.is_symlink(): raise ValueError("regular report required")
+        return p
     if len(rows)!=1: raise ValueError("select one report")
     return rows[0]
 
@@ -174,15 +180,22 @@ def dispatch(choice,config):
         if os.geteuid()!=0: print("Ordinary-user coverage may be partial; no automatic elevation.")
         action=ask("report (select discovered files) or path (explicit)")
         if action=="report":
-            data=rp.load(pick_local_report())
+            data=rp.load(pick_local_report("10-storage-*.json"))
             choices=[]
             for root in data.get("roots",[]):
                 for row in root.get("discovery",{}).get("candidates",[]):
                     if row.get("kind")=="FILE_CANDIDATE": choices.append(row)
             rows=ev.choose(choices,"Select files",lambda r:r["path"]+" "+str(r.get("bytes",0))+" bytes")
             paths=[r["path"] for r in rows]
-        elif action=="path": paths=[ask("Absolute file path")]
+        elif action=="path":
+            paths=[ask("Absolute file path")]
+            while True:
+                extra=input("Additional absolute file (blank done): ").strip()
+                if not extra: break
+                if not Path(extra).is_absolute(): print("Absolute path required"); continue
+                if extra not in paths: paths.append(extra)
         else: raise ValueError("invalid action")
+        if any(not Path(p).is_absolute() for p in paths): raise ValueError("absolute path required")
         if paths: report("09-namespace",ev.target_report(paths))
     elif choice=="10":
         rows,docker=pick_roots()
@@ -205,17 +218,21 @@ def dispatch(choice,config):
             paths=[]
             if mode=="custom":
                 selected,_=pick_roots()
-                paths=[{"path":r["path"],"evidence":ev.safe_call(ev.tree_evidence,r["path"])} for r in selected if r["presence"]=="PRESENT"]
+                paths=[{"path":r["path"],"kind":"storage","evidence":ev.safe_call(ev.tree_evidence,r["path"])} for r in selected if r["presence"]=="PRESENT"]
+                caches=ev.choose(cache_cleanup.candidates(),"Select cache roots for intent review",lambda r:r["path"]+" "+r["status"])
+                paths.extend({"path":r["path"],"kind":"cache","classification":r["status"],
+                    "evidence":ev.safe_call(ev.tree_evidence,r["path"])} for r in caches)
             disposition=ask("recover or discard (intent only)")
             report(choice+"-intent",ev.intent_review(mode,rows,paths,disposition,config))
         else: raise ValueError("invalid action")
     elif choice in ("16","17","18"):
         mode={"16":"ple-only","17":"keep-models","18":"full"}[choice]
         print(mode,*MODES[mode])
-        data=review(config)
-        data["review_mode"]=mode
-        data["authorization"]="BLOCKED"
-        report(choice+"-mode",data)
+        previous=None
+        if mode=="ple-only":
+            p=pick_local_report("09-namespace-*.json",optional=True)
+            if p: previous=rp.load(p)
+        report(choice+"-mode",ev.mode_report(mode,review(config),previous))
     elif choice=="B":
         kind=ask("data, model or settings")
         path=pick_backup()

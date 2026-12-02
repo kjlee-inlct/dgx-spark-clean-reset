@@ -135,8 +135,11 @@ def tree_evidence(raw,limit=100000):
 def storage_report(paths,docker,limit=10000):
     rows=[]
     for p in paths:
-        rows.append({"path":str(p),"discovery":safe_call(sd.scan,[Path(p)],limit),
-                     "tree":safe_call(tree_evidence,p)})
+        tree=safe_call(tree_evidence,p)
+        # Do not follow a noncanonical root even for the candidate scan.
+        discovery=(safe_call(sd.scan,[Path(p)],limit) if "identity" in tree else
+                   {"status":"UNVERIFIED","reason":"root validation failed"})
+        rows.append({"path":str(p),"discovery":discovery,"tree":tree})
     return {"roots":rows,"docker":docker,"authorization":"BLOCKED"}
 
 def target_report(paths):
@@ -162,16 +165,24 @@ def venv_report(home):
 def runtime_report(config):
     services=sa.services()
     docker=safe_call(inventory.collect_docker,config)
-    ai=[]
+    ai=[]; process_errors=[]
     for p in Path("/proc").iterdir():
         if not p.name.isdecimal(): continue
         try:
             name=(p/"comm").read_text().strip()
             if re.search(r"vllm|ollama|orcarouter|blazux|python|uvicorn",name,re.I):
                 ai.append({"pid":int(p.name),"comm":name,"cgroup":sa.read(p/"cgroup")})
-        except OSError: continue
-    return {"services":services,"docker":docker,"process_candidates":ai,"complete":False,
-            "authorization":"BLOCKED","note":"Process names/cgroups are candidates, not service ownership proof; no command lines or environments collected."}
+        except OSError as exc: process_errors.append({"pid":p.name,**error_record(exc)})
+    startup=[]
+    home=Path.home()
+    for directory in (Path("/etc/xdg/autostart"),home/".config/autostart",home/".config/systemd/user"):
+        if not directory.is_dir() or directory.is_symlink(): continue
+        for p in sorted(directory.iterdir()):
+            startup.append({"path":str(p),"kind":"SYMLINK" if p.is_symlink() else "ENTRY",
+                            "status":"REVIEW_ONLY"})
+    return {"services":services,"docker":docker,"process_candidates":ai,"process_errors":process_errors,
+            "startup_candidates":startup,"complete":False,
+            "authorization":"BLOCKED","note":"Process names/cgroups and startup paths are candidates, not ownership proof; no command lines or environments collected."}
 
 def docker_review(config,kind,targets):
     inv=inventory.collect_docker(config)
@@ -194,6 +205,30 @@ def backup_review(path):
     p=Path(path)
     return {"path":str(p),"data":safe_call(verify,p),"settings":safe_call(backup_digest,p),
             "authorization":"BLOCKED","note":"Manual inspect/log backup is not complete recovery evidence."}
+
+def previous_targets(doc):
+    """Only paths are reused; observations themselves are never used as fresh proof."""
+    if doc.get("authorization")!="BLOCKED" or not isinstance(doc.get("targets"),list):
+        raise ValueError("select a menu 09 namespace report")
+    paths=[]
+    for row in doc["targets"]:
+        p=row.get("path")
+        if not isinstance(p,str) or not Path(p).is_absolute(): raise ValueError("invalid target path")
+        if p not in paths: paths.append(p)
+    return paths
+
+def mode_report(mode,data,previous=None):
+    data=dict(data)
+    data["review_mode"]=mode
+    data["authorization"]="BLOCKED"
+    data["execution_plan"]=False
+    if mode=="ple-only" and previous is not None:
+        data["target_observations"]=target_report(previous_targets(previous))
+        data["evidence_reuse"]="PATHS_ONLY_FRESH_OBSERVATION"
+    if mode=="keep-models":
+        data["preservation"]={"host_model_paths":"KEEP","container_layers_and_images":"KEEP_PENDING_PROVENANCE",
+            "volumes":"KEEP","networks":"NO_DELETE_AUTHORIZATION"}
+    return data
 
 def intent_review(mode,rows,paths,disposition,config):
     if disposition not in ("recover","discard"): raise ValueError("invalid disposition")
