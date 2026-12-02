@@ -8,6 +8,7 @@ import manager as m
 import reset_plan as rp
 from core import inventory,planner,engine,session,backup_gate
 from core import wizard_evidence as ev
+from core import field_evidence as field
 from analyzers import system_analyzer as sa,settings_provenance,storage_discovery,conda_discovery
 from acceptance import runner
 from cleanup import cache_cleanup
@@ -239,11 +240,27 @@ def dispatch(choice,config):
         report("11-cache",{"candidates":rows,"tree":trees,"allocation":ev.allocation_summary(trees),"authorization":"BLOCKED"})
     elif choice=="12":
         report("12-environments",{"conda":ev.safe_call(conda_discovery.discover),"python":ev.venv_report(Path.home()),"authorization":"BLOCKED"})
-    elif choice=="13": report("13-services",ev.runtime_report(config))
+    elif choice=="13":
+        data=ev.runtime_report(config)
+        report("13-services",data)
+        choices=[{**r,"scope":scope} for scope,group in data["services"].items()
+                 for r in group.get("units",{}).get("candidates",[]) if r.get("class")!="UNKNOWN"]
+        rows=ev.choose(choices,"Select services for PID/startup detail",lambda r:r["scope"]+" "+r["unit"]+" "+r["class"])
+        if rows: report("13-service-details",ev.service_details_report(rows))
     elif choice in ("14","15"):
         mode="custom" if choice=="14" else "docker-only"
-        action=ask_choice("Intent review, existing image plan or protection policy",("intent","image","policy"))
-        if action=="policy":
+        action=ask_choice("Intent review, existing image plan, protection policy or evidence",("intent","image","policy","evidence"))
+        if action=="evidence":
+            intent,source=ev.load_report(pick_local_report(choice+"-intent-*.json"))
+            if intent.get("mode")!=mode or intent.get("policy")!=config: raise ValueError("intent mode or policy changed")
+            candidates=field.candidates(intent)
+            print("Largest observed files first. Select exact files for fresh writer evidence; blank skips.")
+            rows=ev.choose(candidates,"Select writer evidence targets",lambda r:r["path"]+" "+str(r["bytes"])+" bytes")
+            privileged=False
+            if rows and os.geteuid()!=0:
+                privileged=input("Trusted checkout: run privileged read-only observation? Type OBSERVE: ").strip()=="OBSERVE"
+            report(choice+"-evidence",field.collect(intent,config,[r["path"] for r in rows],privileged,source,mode))
+        elif action=="policy":
             rows=pick_docker(config)
             if rows:
                 updated=ev.additive_policy(config,[r["target"] for r in rows])

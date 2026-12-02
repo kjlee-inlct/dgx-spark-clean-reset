@@ -74,7 +74,17 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
                     try:
                         s=fd.stat()
                         if ([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)==identity:
-                            result["fd_matches"].append({"pid":int(p.name),"fd":fd.name})
+                            match={"pid":int(p.name),"fd":fd.name,"access":"UNKNOWN"}
+                            try:
+                                info=(p/"fdinfo"/fd.name).read_text()
+                                flag_line=next((x for x in info.splitlines() if x.startswith("flags:")),None)
+                                if flag_line is None: raise ValueError("missing fd flags")
+                                flags=int(flag_line.split()[1],8)
+                                if flags & getattr(os,"O_PATH",0): match["access"]="PATH_ONLY"
+                                else: match["access"]={os.O_RDONLY:"READ_ONLY",os.O_WRONLY:"WRITE_ONLY",os.O_RDWR:"READ_WRITE"}.get(flags&os.O_ACCMODE,"UNKNOWN")
+                            except (OSError,ValueError,IndexError) as exc:
+                                result["errors"].append(scan_error(p.name,"fdinfo",exc))
+                            result["fd_matches"].append(match)
                     except OSError as exc:
                         result["errors"].append(scan_error(p.name,"fd",exc))
             except OSError as exc:

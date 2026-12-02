@@ -47,6 +47,23 @@ def services():
                     "timers":command(args+["list-timers","--all","--no-pager"])}
     return out
 
+UNIT_PROPERTIES=("Id","LoadState","ActiveState","SubState","UnitFileState","MainPID","ControlGroup","FragmentPath","DropInPaths")
+
+def unit_details(unit,scope):
+    """Only fixed non-secret systemd properties; no ExecStart or environment."""
+    if scope not in ("system","user") or not re.fullmatch(r"[A-Za-z0-9_.@:\\-]+[.]service",unit) or unit.startswith("-"):
+        raise ValueError("invalid service selection")
+    args=["systemctl"]+(["--user"] if scope=="user" else [])
+    result=command(args+["show","--no-pager",*(f"--property={k}" for k in UNIT_PROPERTIES),"--",unit])
+    if result["status"]!="OBSERVED": return result
+    fields={}
+    for line in result["value"].splitlines():
+        key,sep,val=line.partition("=")
+        if sep and key in UNIT_PROPERTIES: fields[key]=val
+    if fields.get("Id")!=unit:
+        return {"status":"UNVERIFIED","error":"unit identity mismatch","properties":fields}
+    return {"status":"OBSERVED","properties":fields}
+
 def docker():
     """환경 변수/비밀값 대신 명시적인 이미지 및 mount 의존성만 저장."""
     try: ids=m.run(m.DOCKER+["ps","-aq","--no-trunc"],True).stdout.split()

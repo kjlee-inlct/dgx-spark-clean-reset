@@ -72,7 +72,8 @@ def summarize(data):
                     "pids_seen":maps.get("pids_seen"),"maps_pids_read":maps.get("maps_pids_read"),
                     "fd_pids_read_without_errors":maps.get("fd_pids_read_without_errors"),
                     "namespace_pids_read":ns.get("pids_read"),"namespace_pids_seen":ns.get("pids_seen"),
-                    "errors":maps.get("error_counts",{}),"complete":e.get("complete")})
+                    "errors":maps.get("error_counts",{}),"lsof_status":e.get("lsof",{}).get("status"),
+                    "lsof_pids":e.get("lsof",{}).get("pids",[]),"complete":e.get("complete")})
             else:
                 inv=row.get("inventory",{}); recovery=row.get("recovery",{})
                 summaries.append({"target":inv.get("target",row.get("target")),"name":inv.get("name"),
@@ -222,7 +223,9 @@ def tree_evidence(raw,limit=100000):
     if (root.st_dev,root.st_ino,root.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_mtime_ns):
         errors.append({"status":"UNVERIFIED","error":"root changed during scan"})
     shared=[r for r in inodes.values() if r["nlink"]>r["seen"]]
-    return {"path":str(p),"identity":[root.st_dev,root.st_ino,root.st_mtime_ns],"visited":visited,
+    fs=os.statvfs(p)
+    return {"filesystem":{"device":root.st_dev,"available_bytes":fs.f_bavail*fs.f_frsize,
+                         "free_bytes":fs.f_bfree*fs.f_frsize},"path":str(p),"identity":[root.st_dev,root.st_ino,root.st_mtime_ns],"visited":visited,
             "metadata_fingerprint":fingerprint.hexdigest(),"file_identities":list(inodes.values()),
             "unique_regular_files":len(inodes),"logical_bytes":sum(r["bytes"] for r in inodes.values()),
             "allocated_bytes_unique":sum(r["allocated"] for r in inodes.values()),
@@ -342,6 +345,14 @@ def runtime_report(config):
     return {"services":services,"docker":docker,"process_candidates":ai,"process_errors":process_errors,
             "startup_candidates":startup,"complete":False,
             "authorization":"BLOCKED","note":"Process names/cgroups and startup paths are candidates, not ownership proof; no command lines or environments collected."}
+
+def service_details_report(choices):
+    rows=[]
+    for row in choices:
+        rows.append({"scope":row["scope"],"unit":row["unit"],"class":row["class"],
+                     "details":safe_call(sa.unit_details,row["unit"],row["scope"])})
+    return {"targets":rows,"authorization":"BLOCKED","complete":False,
+            "note":"Fixed service properties; process ownership and future restart remain unverified."}
 
 def docker_review(config,kind,targets):
     inv=inventory.collect_docker(config)
@@ -489,6 +500,7 @@ def intent_review(mode,rows,paths,disposition,config,live=None):
               "required_evidence":["settings/data/restore evidence per existing recovery gate"] if disposition=="recover" else
               ["verified metadata provenance","retained resource review","explicit irreversible-loss acknowledgement","separate exact target approval"],
               "execution_status":"BLOCKED","phases":phases}
+    if not rows and not paths: blockers.append({"reason":"NO_TARGETS_SELECTED"})
     blockers.append({"reason":"WRITER_AND_EXECUTION_CONTRACT_NOT_ACCEPTED"})
     return {"review_schema":1,"kind":"CLEANUP_INTENT_REVIEW","mode":mode,
             "disposition":disposition,"docker_targets":rows,"host_targets":host_rows,"policy":config,

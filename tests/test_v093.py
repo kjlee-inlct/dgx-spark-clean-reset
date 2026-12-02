@@ -16,10 +16,11 @@ class HostEvidenceTests(unittest.TestCase):
             self.assertEqual(result["processes"][0]["mount_ns"],"mnt:[2]")
             self.assertEqual(len(result["errors"]),1)
             self.assertFalse(result["complete"])
+    @patch("analyzers.namespace_analyzer.lsof_observation",return_value={"status":"NOT_OBSERVED","pids":[]})
     @patch("analyzers.namespace_analyzer.namespaces",return_value={})
     @patch("analyzers.namespace_analyzer.scan",return_value={"matches":[],"fd_matches":[]})
     @patch("analyzers.namespace_analyzer.docker_pids",return_value=[])
-    def test_no_absence_authorization(self,docker,scan,ns):
+    def test_no_absence_authorization(self,docker,scan,ns,lsof):
         with TemporaryDirectory() as tmp:
             p=Path(tmp)/"file"; p.touch()
             result=observe(p)
