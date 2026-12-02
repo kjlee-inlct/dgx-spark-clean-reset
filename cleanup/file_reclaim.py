@@ -68,6 +68,8 @@ def execute(raw,backup,directory,action,apply=False):
     if action not in ("quarantine","purge"): raise ValueError("invalid action")
     initial=source_check(raw,backup,action=="purge")
     p,original,identity,bh=initial
+    if Path(directory).absolute()==p or p in Path(directory).absolute().parents:
+        raise ValueError("session overlaps target")
     before=space(p.parent)
     print("PLAN",action,p,"allocated bytes",p.stat().st_blocks*512,"backup",bh)
     if not apply: return {"status":"PLAN_ONLY","path":str(p),"backup":bh}

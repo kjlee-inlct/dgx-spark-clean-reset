@@ -20,7 +20,8 @@ def validate(raw):
     if not shutil.rmtree.avoids_symlink_attacks: raise ValueError("fd-based rmtree required")
     # Exclude hardlinked regular files, links to external data, special files.
     import stat
-    for base,dirs,files in os.walk(p,followlinks=False):
+    def onerror(exc): raise exc
+    for base,dirs,files in os.walk(p,followlinks=False,onerror=onerror):
         for name in dirs+files:
             x=Path(base)/name; s=x.lstat()
             if x.is_symlink() or (stat.S_ISREG(s.st_mode) and s.st_nlink!=1):
@@ -33,6 +34,8 @@ def purge(raw,directory,apply=False):
     if not apply: return
     if not m.approve("Regenerable cache only; maintenance window and no external writer; permanently remove "+str(p)+str(identity)):
         raise ValueError("cancelled")
+    if p==Path(directory).absolute() or p in Path(directory).absolute().parents:
+        raise ValueError("session overlaps target")
     with session.locked(directory) as d:
         if session.history(d) or p==d or p in d.parents: raise ValueError("fresh non-overlapping session required")
         unused(p)

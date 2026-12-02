@@ -10,3 +10,5 @@ DGX: preflight, 실제 PLE mapping/namespace 조사, GPU/CUDA/SSH/Dashboard 및 
 Initial CI run 46774664605 failed in test_import_same_daemon: incomplete mocked archive entry lacked file and artifact mock. Corrected fixture preserves original daemon rejection assertion; no production gate weakened.
 
 Host reclaim: dry-run no unlink, mmap block, backup mismatch, filesystem separation, journal interruption, cache allowlist and symlink/hardlink rejection. 실제 회수 시험은 별도 시험 파일로만 수행; NOT_RUN.
+
+Temporary-file apply regression: real unlink/rmtree on isolated test fixtures with mocked backup/usage gates; drift blocks unlink. Not a hardware or complete gate test.
