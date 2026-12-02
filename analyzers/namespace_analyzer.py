@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import sys
+from collections import Counter
+import datetime
 import manager as m
 import reset_plan as rp
 from analyzers.ple_analyzer import scan,scan_error
@@ -16,7 +18,9 @@ def namespaces(proc=Path("/proc")):
             rows.append({"pid":int(p.name),"pid_ns":os.readlink(p/"ns/pid"),
                          "mount_ns":os.readlink(p/"ns/mnt")})
         except OSError as e: errors.append(scan_error(p.name,"namespace",e))
-    return {"processes":rows,"errors":errors,"complete":False}
+    return {"processes":rows,"errors":errors,"complete":False,
+            "pids_seen":len(rows)+len(errors),"pids_read":len(rows),
+            "error_counts":dict(Counter(e["kind"] for e in errors))}
 
 def docker_pids():
     out=[]
@@ -30,6 +34,7 @@ def docker_pids():
 
 def observe(target):
     p=Path(target)
+    if not p.is_absolute() or p.resolve()!=p: raise ValueError("canonical absolute file required")
     s=p.stat()
     before=(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns)
     ns=namespaces()
@@ -41,6 +46,7 @@ def observe(target):
     status="IN_USE_OBSERVED" if evidence["matches"] or evidence["fd_matches"] else "NOT_OBSERVED"
     if before!=after: status="TARGET_DRIFT"
     return {"status":status,"target":str(p),"identity":list(before),"namespaces":ns,
+            "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),"effective_uid":os.geteuid(),
             "mapping":evidence,"containers":containers,"complete":False,
             "authorization":"BLOCKED","note":"Visible PID namespace only; no proof of global quiescence."}
 

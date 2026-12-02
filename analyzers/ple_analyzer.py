@@ -4,6 +4,7 @@ import errno
 from pathlib import Path
 import re
 import stat
+from collections import Counter
 
 HEADER=re.compile(r"^[0-9a-f]+-[0-9a-f]+\s+")
 METRICS={"Size","Rss","Pss","Shared_Clean","Shared_Dirty","Private_Clean","Private_Dirty","Swap"}
@@ -53,18 +54,21 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
         identity=([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)
     result={"matches":[],"fd_matches":[],"errors":[],"pids_seen":0,"scope":"visible PID namespace",
             "complete":False,"target":str(target) if target else None,
-            "fd_scan":"TARGET_IDENTITY_ONLY" if identity else "NOT_RUN_NO_TARGET"}
+            "fd_scan":"TARGET_IDENTITY_ONLY" if identity else "NOT_RUN_NO_TARGET",
+            "effective_uid":os.geteuid(),"maps_pids_read":0,"fd_pids_read_without_errors":0}
     for p in sorted(proc.iterdir(),key=lambda x:x.name):
         if not p.name.isdecimal(): continue
         result["pids_seen"]+=1
         try:
             rows=parse_maps((p/("smaps" if detailed else "maps")).read_text(),detailed)
+            result["maps_pids_read"]+=1
             for row in rows:
                 if ((row["device"],row["inode"])==identity if identity else is_candidate(row)):
                     result["matches"].append({"pid":int(p.name),**row})
         except (OSError,ValueError) as exc:
             result["errors"].append(scan_error(p.name,"maps/smaps",exc))
         if identity:
+            fd_errors=len(result["errors"])
             try:
                 for fd in (p/"fd").iterdir():
                     try:
@@ -75,6 +79,8 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
                         result["errors"].append(scan_error(p.name,"fd",exc))
             except OSError as exc:
                 result["errors"].append(scan_error(p.name,"fd directory",exc))
+            if len(result["errors"])==fd_errors: result["fd_pids_read_without_errors"]+=1
+    result["error_counts"]=dict(Counter(e["kind"] for e in result["errors"]))
     result["observed_pss_kib"]=sum(x["metrics_kib"].get("Pss",0) for x in result["matches"]) if detailed else None
     result["note"]="Snapshot only; no absence proof, no global PLE residency claim; shared RSS may be double-counted."
     return result

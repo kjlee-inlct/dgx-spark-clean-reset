@@ -8,6 +8,10 @@ from pathlib import Path
 import re
 import stat
 import sys
+import subprocess
+import json
+import contextlib
+import io
 import uuid
 import manager as m
 import reset_plan as rp
@@ -98,6 +102,7 @@ def tree_evidence(raw,limit=100000):
         if len(fields)<6: raise ValueError("invalid mountinfo")
         mounts.add(Path(re.sub(r"\\([0-7]{3})",lambda x:chr(int(x.group(1),8)),fields[4])))
     errors=[]; boundaries=[]; links=[]; inodes={}; visited=0; truncated=False
+    fingerprint=hashlib.sha256()
     git_ancestors=[str(x) for x in (p,*p.parents) if os.path.lexists(x/".git")]
     if p in mounts: boundaries.append({"path":str(p),"kind":"ROOT_MOUNT"})
     def onerror(e): errors.append(error_record(e))
@@ -107,24 +112,34 @@ def tree_evidence(raw,limit=100000):
             visited+=1; x=Path(base)/name
             try:
                 s=x.lstat()
+                fingerprint.update(repr((str(x.relative_to(p)),s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_blocks,s.st_nlink,s.st_mtime_ns)).encode())
                 if name==".git" or x in mounts or s.st_dev!=root.st_dev:
                     boundaries.append({"path":str(x),"kind":"GIT_OR_MOUNT"})
                     if name in dirs: dirs.remove(name)
                 elif stat.S_ISLNK(s.st_mode):
-                    links.append({"path":str(x),"target":os.readlink(x)})
+                    link=os.readlink(x)
+                    fingerprint.update(link.encode())
+                    links.append({"path":str(x),"target":link})
                     if name in dirs: dirs.remove(name)
                 elif stat.S_ISREG(s.st_mode):
                     key=(s.st_dev,s.st_ino)
-                    row=inodes.setdefault(key,{"bytes":s.st_size,"allocated":s.st_blocks*512,"nlink":s.st_nlink,"seen":0,"path":str(x)})
+                    row=inodes.setdefault(key,{"bytes":s.st_size,"allocated":s.st_blocks*512,"nlink":s.st_nlink,"seen":0,"path":str(x),"device":s.st_dev,"inode":s.st_ino,"paths":[]})
                     row["seen"]+=1
+                    row["paths"].append(str(x))
+                    if (row["bytes"],row["allocated"],row["nlink"])!=(s.st_size,s.st_blocks*512,s.st_nlink):
+                        errors.append({"status":"UNVERIFIED","error":"inode metadata drift","path":str(x)})
                 elif not stat.S_ISDIR(s.st_mode):
                     boundaries.append({"path":str(x),"kind":"SPECIAL"})
             except OSError as exc:
                 errors.append(error_record(exc))
                 if name in dirs: dirs.remove(name)
         if truncated: break
+    after=p.lstat()
+    if (root.st_dev,root.st_ino,root.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_mtime_ns):
+        errors.append({"status":"UNVERIFIED","error":"root changed during scan"})
     shared=[r for r in inodes.values() if r["nlink"]>r["seen"]]
     return {"path":str(p),"identity":[root.st_dev,root.st_ino,root.st_mtime_ns],"visited":visited,
+            "metadata_fingerprint":fingerprint.hexdigest(),"file_identities":list(inodes.values()),
             "unique_regular_files":len(inodes),"logical_bytes":sum(r["bytes"] for r in inodes.values()),
             "allocated_bytes_unique":sum(r["allocated"] for r in inodes.values()),
             "outside_link_possible_bytes":sum(r["allocated"] for r in shared),
@@ -132,20 +147,62 @@ def tree_evidence(raw,limit=100000):
             "errors":errors,"truncated":truncated,"authorization":"BLOCKED",
             "note":"Per-root observed blocks only, not reclaimable bytes. Overlapping roots cannot be summed. No writer fence."}
 
+def allocation_summary(trees):
+    """Deduplicate observed inodes and directory entries across selected roots."""
+    identities={}; roots=[]; partial=False; overlap=[]
+    for tree in trees:
+        if "identity" not in tree: partial=True; continue
+        p=Path(tree["path"])
+        for old in roots:
+            if p==old or p in old.parents or old in p.parents: overlap.append([str(old),str(p)])
+        roots.append(p)
+        if tree.get("errors") or tree.get("truncated") or tree.get("boundaries"): partial=True
+        for row in tree.get("file_identities",[]):
+            key=(row["device"],row["inode"])
+            current=identities.setdefault(key,{"bytes":row["bytes"],"allocated":row["allocated"],"nlink":row["nlink"],"paths":set()})
+            if (current["bytes"],current["allocated"],current["nlink"])!=(row["bytes"],row["allocated"],row["nlink"]): partial=True
+            current["paths"].update(row["paths"])
+    return {"unique_files":len(identities),"observed_allocated_bytes":sum(x["allocated"] for x in identities.values()),
+            "outside_link_possible_bytes":sum(x["allocated"] for x in identities.values() if x["nlink"]>len(x["paths"])),
+            "overlapping_roots":overlap,"partial":partial,"reclaimable_bytes":"UNVERIFIED",
+            "note":"Metadata snapshot only; external mappings, reflinks, filesystem metadata and races are not excluded."}
+
 def storage_report(paths,docker,limit=10000):
     rows=[]
     for p in paths:
         tree=safe_call(tree_evidence,p)
         # Do not follow a noncanonical root even for the candidate scan.
-        discovery=(safe_call(sd.scan,[Path(p)],limit) if "identity" in tree else
+        discovery=(safe_call(sd.scan,[Path(p)],limit,[r["path"] for r in tree["boundaries"] if r["kind"]=="GIT_OR_MOUNT"]) if "identity" in tree else
                    {"status":"UNVERIFIED","reason":"root validation failed"})
         rows.append({"path":str(p),"discovery":discovery,"tree":tree})
-    return {"roots":rows,"docker":docker,"authorization":"BLOCKED"}
+    return {"roots":rows,"docker":docker,"allocation":allocation_summary([r["tree"] for r in rows]),"authorization":"BLOCKED"}
 
 def target_report(paths):
     return {"effective_uid":os.geteuid(),"scope":"visible PID namespace",
+            "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "targets":[{"path":str(p),"evidence":safe_call(ns.observe,p)} for p in paths],
             "authorization":"BLOCKED","complete":False}
+
+def elevated_target_report(paths):
+    """Explicit operator opt-in only; fixed read-only Wizard subcommand, no apply."""
+    if not paths or any(not Path(p).is_absolute() for p in paths): raise ValueError("absolute target paths required")
+    args=["/usr/bin/sudo","--","/usr/bin/python3","-E","-s",str(m.ROOT/"wizard.py"),"namespace-observe","--",*map(str,paths)]
+    result=subprocess.run(args,capture_output=True,text=True,timeout=300,check=True)
+    doc=json.loads(result.stdout)
+    if doc.get("effective_uid")!=0 or doc.get("authorization")!="BLOCKED" or doc.get("complete") is not False:
+        raise ValueError("unexpected privileged evidence")
+    if [r.get("path") for r in doc.get("targets",[])]!=list(map(str,paths)):
+        raise ValueError("privileged target mismatch")
+    return doc
+
+def capture_review(fn,*args):
+    """Capture read-only legacy review output, retaining failure status."""
+    out=io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out): value=fn(*args)
+        return {"status":"OBSERVED","output":out.getvalue(),"value":value,"authorization":"BLOCKED"}
+    except Exception as exc:
+        return {**error_record(exc),"output":out.getvalue(),"authorization":"BLOCKED"}
 
 def venv_report(home):
     home=Path(home)
@@ -199,12 +256,36 @@ def backup_choices():
     if not p.is_dir() or p.is_symlink(): return []
     return [x for x in sorted(p.iterdir()) if x.is_dir() and not x.is_symlink()]
 
+def manual_backup_review(p):
+    """Check a conventional local SHA256SUMS list; never mint a manifest."""
+    p=Path(p)
+    manifest=p/"SHA256SUMS"
+    if p.resolve()!=p.absolute() or manifest.is_symlink() or not manifest.is_file():
+        return {"status":"NOT_AVAILABLE"}
+    lines=manifest.read_text().splitlines()
+    if not lines or len(lines)>1000: raise ValueError("empty or oversized checksum list")
+    rows=[]; seen=set()
+    for line in lines:
+        match=re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)",line)
+        if not match: raise ValueError("unsupported checksum format")
+        rel=Path(match.group(2))
+        x=p/rel
+        if rel.is_absolute() or ".." in rel.parts or x.resolve()!=x.absolute() or not x.is_file() or x in seen:
+            raise ValueError("unsafe or duplicate checksum entry")
+        seen.add(x)
+        with x.open("rb") as stream: actual=hashlib.file_digest(stream,"sha256").hexdigest()
+        rows.append({"file":str(rel),"matches":actual==match.group(1).lower()})
+    return {"status":"CHECKSUMS_MATCH" if all(r["matches"] for r in rows) else "CHECKSUM_MISMATCH",
+            "entries":rows,"recovery":"UNVERIFIED"}
+
 def backup_review(path):
     from backup.data_backup import verify
+    from backup.model_tree import verify as model_verify
     from core.engine import backup_digest
-    p=Path(path)
-    return {"path":str(p),"data":safe_call(verify,p),"settings":safe_call(backup_digest,p),
-            "authorization":"BLOCKED","note":"Manual inspect/log backup is not complete recovery evidence."}
+    p=Path(path).absolute()
+    return {"path":str(p),"data":safe_call(verify,p),"model":safe_call(model_verify,p),
+            "settings":safe_call(backup_digest,p),"manual":safe_call(manual_backup_review,p),
+            "authorization":"BLOCKED","note":"Matching checksums or inspect/log backup do not establish complete recovery."}
 
 def previous_targets(doc):
     """Only paths are reused; observations themselves are never used as fresh proof."""
@@ -230,9 +311,48 @@ def mode_report(mode,data,previous=None):
             "volumes":"KEEP","networks":"NO_DELETE_AUTHORIZATION"}
     return data
 
-def intent_review(mode,rows,paths,disposition,config):
+def intent_review(mode,rows,paths,disposition,config,live=None):
     if disposition not in ("recover","discard"): raise ValueError("invalid disposition")
+    selected={(r.get("kind"),r.get("target")) for r in rows}
+    live=live or {"resources":[],"status":"UNVERIFIED"}
+    index={(r["kind"],r["target"]):r for r in live.get("resources",[])}
+    blockers=[]
+    for key in selected:
+        current=index.get(key)
+        if not current or live.get("status")!="OBSERVED": blockers.append({"target":list(key),"reason":"LIVE_INVENTORY_UNVERIFIED"}); continue
+        original=next(r for r in rows if (r.get("kind"),r.get("target"))==key)
+        if original.get("identity")!=current.get("identity") or not current.get("identity"):
+            blockers.append({"target":list(key),"reason":"IDENTITY_DRIFT_OR_MISSING"})
+        if current["class"]=="PROTECTED": blockers.append({"target":list(key),"reason":"PROTECTED","details":current.get("protection_reasons",[])})
+        if key[0]=="container" and (current.get("running") is not False or current.get("restarting") is not False):
+            blockers.append({"target":list(key),"reason":"CONTAINER_NOT_STOPPED"})
+        if key[0]=="network" and current.get("attached"): blockers.append({"target":list(key),"reason":"NETWORK_ATTACHED"})
+        if key[0] in ("image","volume","network"):
+            for c in live.get("resources",[]):
+                if c["kind"]!="container" or ("container",c["target"]) in selected: continue
+                if (key[0]=="image" and c.get("image")==key[1] or
+                    key[0]=="volume" and any(m.get("Type")=="volume" and m.get("Name")==key[1] for m in c.get("mounts",[])) or
+                    key[0]=="network" and current.get("name") in c.get("networks",[])):
+                    blockers.append({"target":list(key),"reason":"RETAINED_CONTAINER_DEPENDENCY","container":c["target"]})
+    for row in paths:
+        tree=row.get("evidence",{})
+        if not tree.get("identity") or tree.get("errors") or tree.get("truncated") or tree.get("boundaries") or tree.get("git_ancestors"):
+            blockers.append({"path":row["path"],"reason":"HOST_BOUNDARY_OR_INCOMPLETE_EVIDENCE"})
     return {"review_schema":1,"kind":"CLEANUP_INTENT_REVIEW","mode":mode,
             "disposition":disposition,"docker_targets":rows,"host_targets":paths,"policy":config,
+            "daemon":live.get("daemon"),"inventory_status":live.get("status"),"blockers":blockers,
+            "allocation":allocation_summary([x.get("evidence",{}) for x in paths]),
             "recovery":"UNVERIFIED","authorization":"BLOCKED","execution_plan":False,
             "note":"Intent only. Discard is not approval, does not relax protection, and cannot be passed as a wizard execution plan."}
+
+def compare_intent(doc,config):
+    if doc.get("kind")!="CLEANUP_INTENT_REVIEW" or doc.get("policy")!=config: raise ValueError("intent or policy mismatch")
+    live=inventory.collect_docker(config)
+    paths=[]
+    for row in doc.get("host_targets",[]):
+        fresh=safe_call(tree_evidence,row["path"])
+        paths.append({**row,"evidence":fresh,"prior_metadata_match":bool(fresh.get("metadata_fingerprint") and fresh.get("metadata_fingerprint")==row.get("evidence",{}).get("metadata_fingerprint"))})
+    result=intent_review(doc["mode"],doc["docker_targets"],paths,doc["disposition"],config,live)
+    result["prior_digest"]=rp.digest(doc)
+    result["daemon_match"]=bool(doc.get("daemon") and doc.get("daemon")==live.get("daemon"))
+    return result

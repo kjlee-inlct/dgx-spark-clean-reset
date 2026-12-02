@@ -67,8 +67,9 @@ class FieldReviewTests(unittest.TestCase):
                 workbench.image_plan({},"docker-only")
             build.assert_called_with("docker-only",[("image","a"),("image","b")],{})
         for value in (",","1,1","3"):
-            with patch("builtins.input",return_value=value):
-                with self.assertRaises(ValueError): workbench.image_plan({},"docker-only")
+            with patch("builtins.input",side_effect=[value,"1","plan.json"]):
+                workbench.image_plan({},"docker-only")
+            build.assert_called_with("docker-only",[("image","a")],{})
     @patch("core.engine.m.run")
     def test_unsupported_apply_still_blocked(self,run):
         for mode,kind in (("custom","container"),("full","image"),("ple-only","image"),("keep-models","image")):

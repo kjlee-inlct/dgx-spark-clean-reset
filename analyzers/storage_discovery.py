@@ -27,8 +27,9 @@ def file_kind(path):
         return "FILE_CANDIDATE"
     return None
 
-def scan(paths,limit=10000):
+def scan(paths,limit=10000,excluded=()):
     found=[]; errors=[]; visited=0; truncated=False
+    excluded=set(map(str,excluded))
     for raw in paths:
         p=Path(raw)
         try:
@@ -44,6 +45,7 @@ def scan(paths,limit=10000):
                     if visited>limit: truncated=True; break
                     x=Path(base)/name
                     try:
+                        if str(x) in excluded: continue
                         st=x.lstat()
                         if x.is_symlink():
                             found.append({"path":str(x),"kind":"LINK","target":os.readlink(x)})
@@ -52,7 +54,7 @@ def scan(paths,limit=10000):
                                 "allocated_bytes":st.st_blocks*512,"device":st.st_dev,"inode":st.st_ino})
                     except OSError as exc: errors.append(str(exc))
                 if truncated: break
-                dirs[:]=[x for x in dirs if not (Path(base)/x).is_symlink() and not (Path(base)/x).is_mount()]
+                dirs[:]=[x for x in dirs if not (Path(base)/x).is_symlink() and not (Path(base)/x).is_mount() and str(Path(base)/x) not in excluded]
         except (OSError,ValueError) as exc: errors.append(str(exc))
         if truncated: break
     return {"candidates":found,"errors":errors,"visited":visited,"truncated":truncated,
