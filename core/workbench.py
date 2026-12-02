@@ -242,8 +242,17 @@ def dispatch(choice,config):
     elif choice=="13": report("13-services",ev.runtime_report(config))
     elif choice in ("14","15"):
         mode="custom" if choice=="14" else "docker-only"
-        action=ask_choice("Intent review or existing image plan",("intent","image"))
-        if action=="image": image_plan(config,mode)
+        action=ask_choice("Intent review, existing image plan or protection policy",("intent","image","policy"))
+        if action=="policy":
+            rows=pick_docker(config)
+            if rows:
+                updated=ev.additive_policy(config,[r["target"] for r in rows])
+                print("Add exact-ID protection only; default rules remain in force.")
+                if input("Save and use this additional protection in current Wizard? Type PROTECT: ").strip()=="PROTECT":
+                    path=ev.save_report("protection-policy",updated)
+                    config.update(updated)
+                    print("Policy active for current session; reuse with --config",path)
+        elif action=="image": image_plan(config,mode)
         elif action=="intent":
             rows=pick_docker(config)
             paths=[]
@@ -263,7 +272,11 @@ def dispatch(choice,config):
         if mode=="ple-only":
             p=pick_local_report("09-namespace-*.json",optional=True)
             if p: previous=rp.load(p)
-        report(choice+"-mode",ev.mode_report(mode,review(config),previous))
+        data=ev.mode_report(mode,review(config),previous)
+        if mode=="ple-only" and previous is not None and os.geteuid()!=0:
+            if input("Fresh privileged target review (trusted checkout only)? Type OBSERVE to consent: ").strip()=="OBSERVE":
+                data["privileged_target_observations"]=ev.safe_call(ev.elevated_target_report,ev.previous_targets(previous))
+        report(choice+"-mode",data)
     elif choice=="B":
         report("B-backup",ev.backup_review(pick_backup()))
     elif choice=="R":

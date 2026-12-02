@@ -44,7 +44,7 @@ class GateReviewTests(unittest.TestCase):
         live={"status":"OBSERVED","daemon":"d","resources":[{**target,"identity":"new","class":"PROTECTED"},
                 {"kind":"container","target":"keep","image":"img"}]}
         r=ev.intent_review("docker-only",[target],[],"discard",{},live)
-        self.assertEqual({b["reason"] for b in r["blockers"]},{"IDENTITY_DRIFT_OR_MISSING","PROTECTED","RETAINED_CONTAINER_DEPENDENCY"})
+        self.assertEqual({b["reason"] for b in r["blockers"]},{"IDENTITY_DRIFT_OR_MISSING","PROTECTED","RETAINED_CONTAINER_DEPENDENCY","WRITER_AND_EXECUTION_CONTRACT_NOT_ACCEPTED"})
         self.assertFalse(r["execution_plan"])
     @patch("core.wizard_evidence.subprocess.run")
     def test_elevated_fixed_observe_only(self,run):
@@ -71,4 +71,28 @@ class GateReviewTests(unittest.TestCase):
         workbench.dispatch("B",{})
         backup.assert_called_once_with("/tmp/backup")
         report.assert_called_once_with("B-backup",{"authorization":"BLOCKED"})
+    def test_network_blockers_distinct(self):
+        from recovery.docker_recreate import network_contract
+        base={"Name":"bridge","Driver":"bridge","Scope":"local"}
+        self.assertIn("default network protected",network_contract(base)["blockers"])
+        self.assertNotIn("attached container dependency",network_contract(base)["blockers"])
+        both=network_contract({**base,"Containers":{"x":{}}})["blockers"]
+        self.assertIn("default network protected",both)
+        self.assertIn("attached container dependency",both)
+    def test_additive_policy(self):
+        config={"schema":1,"protected_targets":["old"]}
+        self.assertEqual(ev.additive_policy(config,["new","old"])["protected_targets"],["new","old"])
+        self.assertEqual(config["protected_targets"],["old"])
+    def test_mount_overlap(self):
+        containers=[{"kind":"container","target":"keep","class":"PROTECTED","running":True,
+            "mounts":[{"Type":"bind","Source":"/home/user/models/sub","Destination":"/models"}]}]
+        self.assertTrue(ev.host_dependencies("/home/user/models",containers,set())[0]["protected"])
+        self.assertFalse(ev.host_dependencies("/home/user/models2",containers,set()))
+    def test_exact_cgroup_links(self):
+        target="a"*64
+        containers=[{"target":target,"pid":22}]
+        units=[("vllm.service","system")]
+        links=ev.process_links("0::/system.slice/docker-"+target+".scope/vllm.service",containers,3)
+        self.assertEqual({r["kind"] for r in links},{"container","service"})
+        self.assertEqual(ev.process_links("0::/not-vllm.service",containers,3),[])
 if __name__=="__main__": unittest.main()

@@ -27,3 +27,9 @@ Follow-up: menu 09 explicit multi-file input; menu 16 accepts previous local men
 - Menu 14/15 intent captures fresh Docker identity, retained dependencies, protection reasons and blocked host boundaries. V refreshes intent and compares metadata; compare mode records old/new plan digests/items. Discard remains non-executable; actual destructive contract separately reviewed.
 - B verifies official settings/data/model and local conventional manual SHA256SUMS separately; matching hashes are not recovery evidence. R/Q/S/V/L produce local review reports; no apply invoked. 06 retains read-only drift plan.
 - Numbered selection retry, validated paths, repeated root input, image plan save retry. Free-text cancellation and some historical UX-012 details remain open. No real DGX or deletion performed.
+
+## Fourth Wizard correction: exact policy and resource dependencies
+- UX-012 recovered from initial menu 07 record: default network and attached network blockers were not distinguished. Both now separately reported; same safety restriction retained.
+- 14/15 policy action adds exact target IDs to current Wizard protection policy, saves a reusable config. No remove/override option; vendor-name false-positive resolution requires field provenance. Host roots record exact Docker bind source dependencies including protected/retained/active references.
+- Git ancestor index scope collected read-only (tracked count + index digest), never assumes untracked/ignored data is disposable. Metadata ordering deterministic. Process PID/cgroup matched to exact container and service identifiers, startup names matched only as candidates. Not global ownership proof.
+- Intent comparison reports daemon drift and host metadata drift explicitly. 16 can optionally refresh privileged evidence through the fixed read-only child. Actual discard execution contract and full model-tree reclamation remain gated; no deletion scope expanded.

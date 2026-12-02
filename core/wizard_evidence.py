@@ -90,6 +90,28 @@ def presence(p):
     except FileNotFoundError: return "MISSING"
     except OSError: return "UNVERIFIED"
 
+def git_scope(path,ancestors):
+    """Read index membership without running repository hooks or changing the index."""
+    out=[]
+    for ancestor in ancestors:
+        repo=Path(ancestor)
+        if repo==path:
+            relative="."
+        else:
+            relative=str(path.relative_to(repo))
+        env={k:v for k,v in os.environ.items() if not k.startswith("GIT_")}
+        env["GIT_OPTIONAL_LOCKS"]="0"
+        try:
+            base=["git","-c","core.fsmonitor=false","-c","core.untrackedCache=false","-C",str(repo)]
+            result=subprocess.run(base+["ls-files","--stage","-z","--",relative],env=env,
+                                  capture_output=True,timeout=30,check=True)
+            entries=[x for x in result.stdout.split(b"\0") if x]
+            out.append({"repository":str(repo),"relative":relative,"tracked_index_entries":len(entries),
+                        "index_digest":hashlib.sha256(result.stdout).hexdigest(),"status":"OBSERVED",
+                        "note":"Zero tracked entries is not deletion permission; uncommitted/ignored data remains protected."})
+        except Exception as exc: out.append({"repository":str(repo),**error_record(exc)})
+    return out
+
 def tree_evidence(raw,limit=100000):
     """Bounded metadata-only tree walk; no links, nested mounts or Git metadata traversal."""
     p=Path(raw)
@@ -107,6 +129,7 @@ def tree_evidence(raw,limit=100000):
     if p in mounts: boundaries.append({"path":str(p),"kind":"ROOT_MOUNT"})
     def onerror(e): errors.append(error_record(e))
     for base,dirs,names in os.walk(p,followlinks=False,onerror=onerror):
+        dirs.sort()
         for name in sorted(dirs+names):
             if visited>=limit: truncated=True; break
             visited+=1; x=Path(base)/name
@@ -144,7 +167,7 @@ def tree_evidence(raw,limit=100000):
             "allocated_bytes_unique":sum(r["allocated"] for r in inodes.values()),
             "outside_link_possible_bytes":sum(r["allocated"] for r in shared),
             "outside_link_candidates":shared,"symlinks":links,"boundaries":boundaries,"git_ancestors":git_ancestors,
-            "errors":errors,"truncated":truncated,"authorization":"BLOCKED",
+            "git_scope":git_scope(p,git_ancestors),"errors":errors,"truncated":truncated,"authorization":"BLOCKED",
             "note":"Per-root observed blocks only, not reclaimable bytes. Overlapping roots cannot be summed. No writer fence."}
 
 def allocation_summary(trees):
@@ -219,16 +242,33 @@ def venv_report(home):
     return {"python":sys.executable,"prefix":sys.prefix,"base_prefix":sys.base_prefix,
             "active_venv":os.environ.get("VIRTUAL_ENV"),"candidates":rows,"complete":False,"authorization":"BLOCKED"}
 
+def process_links(cgroup,containers,units,pid):
+    """Exact cgroup path segment or PID matches only; no ownership attestation."""
+    components={part for line in cgroup.splitlines() for part in line.split("/") if part}
+    matches=[]
+    for c in containers:
+        target=c.get("target","")
+        if c.get("pid")==pid or (target and (target in components or "docker-"+target+".scope" in components)):
+            matches.append({"kind":"container","target":target,"basis":"PID_OR_CGROUP"})
+    for name,scope in units:
+        if name in components: matches.append({"kind":"service","unit":name,"scope":scope,"basis":"CGROUP_COMPONENT"})
+    return matches
+
 def runtime_report(config):
     services=sa.services()
     docker=safe_call(inventory.collect_docker,config)
     ai=[]; process_errors=[]
+    containers=[r for r in docker.get("resources",[]) if r["kind"]=="container"]
+    units=[(r["unit"],scope) for scope,group in services.items() for r in group.get("units",{}).get("candidates",[])]
     for p in Path("/proc").iterdir():
         if not p.name.isdecimal(): continue
         try:
             name=(p/"comm").read_text().strip()
-            if re.search(r"vllm|ollama|orcarouter|blazux|python|uvicorn",name,re.I):
-                ai.append({"pid":int(p.name),"comm":name,"cgroup":sa.read(p/"cgroup")})
+            cgroup=sa.read(p/"cgroup")
+            links=process_links(cgroup.get("value",""),containers,units,int(p.name))
+            if cgroup.get("status")!="OBSERVED": process_errors.append({"pid":p.name,"source":"cgroup",**cgroup})
+            if links or re.search(r"vllm|ollama|orcarouter|blazux|python|uvicorn",name,re.I):
+                ai.append({"pid":int(p.name),"comm":name,"cgroup":cgroup,"links":links})
         except OSError as exc: process_errors.append({"pid":p.name,**error_record(exc)})
     startup=[]
     home=Path.home()
@@ -236,6 +276,7 @@ def runtime_report(config):
         if not directory.is_dir() or directory.is_symlink(): continue
         for p in sorted(directory.iterdir()):
             startup.append({"path":str(p),"kind":"SYMLINK" if p.is_symlink() else "ENTRY",
+                            "matching_unit_names":[{"unit":name,"scope":scope} for name,scope in units if p.name==name],
                             "status":"REVIEW_ONLY"})
     return {"services":services,"docker":docker,"process_candidates":ai,"process_errors":process_errors,
             "startup_candidates":startup,"complete":False,
@@ -311,6 +352,33 @@ def mode_report(mode,data,previous=None):
             "volumes":"KEEP","networks":"NO_DELETE_AUTHORIZATION"}
     return data
 
+def paths_overlap(a,b):
+    a,b=Path(a),Path(b)
+    return a==b or a in b.parents or b in a.parents
+
+def host_dependencies(raw,resources,selected):
+    """A mount reference is evidence of dependency, not necessarily active file use."""
+    p=Path(raw)
+    out=[]
+    for c in resources:
+        if c.get("kind")!="container": continue
+        for mt in c.get("mounts",[]):
+            source=mt.get("Source")
+            if mt.get("Type")!="bind" or not source or not Path(source).is_absolute(): continue
+            if paths_overlap(p,Path(source)):
+                out.append({"container":c["target"],"source":source,"destination":mt.get("Destination"),
+                            "protected":c.get("class")=="PROTECTED","running":c.get("running"),
+                            "selected":("container",c["target"]) in selected})
+    return out
+
+def additive_policy(config,targets):
+    """Explicit exact-ID additions only; never weaken default or existing policy."""
+    values=list(config["protected_targets"])
+    for target in targets:
+        if not isinstance(target,str) or not target: raise ValueError("invalid target")
+        if target not in values: values.append(target)
+    return {"schema":1,"protected_targets":sorted(values)}
+
 def intent_review(mode,rows,paths,disposition,config,live=None):
     if disposition not in ("recover","discard"): raise ValueError("invalid disposition")
     selected={(r.get("kind"),r.get("target")) for r in rows}
@@ -334,12 +402,22 @@ def intent_review(mode,rows,paths,disposition,config,live=None):
                     key[0]=="volume" and any(m.get("Type")=="volume" and m.get("Name")==key[1] for m in c.get("mounts",[])) or
                     key[0]=="network" and current.get("name") in c.get("networks",[])):
                     blockers.append({"target":list(key),"reason":"RETAINED_CONTAINER_DEPENDENCY","container":c["target"]})
+    host_rows=[]
     for row in paths:
         tree=row.get("evidence",{})
+        refs=host_dependencies(row["path"],live.get("resources",[]),selected)
+        host_rows.append({**row,"docker_bind_references":refs})
         if not tree.get("identity") or tree.get("errors") or tree.get("truncated") or tree.get("boundaries") or tree.get("git_ancestors"):
             blockers.append({"path":row["path"],"reason":"HOST_BOUNDARY_OR_INCOMPLETE_EVIDENCE"})
+        if live.get("status")!="OBSERVED": blockers.append({"path":row["path"],"reason":"DOCKER_INVENTORY_UNVERIFIED"})
+        if any(r["protected"] or r["running"] is not False or not r["selected"] for r in refs):
+            blockers.append({"path":row["path"],"reason":"RETAINED_OR_ACTIVE_MOUNT_REFERENCE"})
+        if tree.get("outside_link_candidates"):
+            blockers.append({"path":row["path"],"reason":"EXTERNAL_HARDLINK_REVIEW_REQUIRED"})
+    # This report cannot attest writer fencing, recovery or disposal readiness.
+    blockers.append({"reason":"WRITER_AND_EXECUTION_CONTRACT_NOT_ACCEPTED"})
     return {"review_schema":1,"kind":"CLEANUP_INTENT_REVIEW","mode":mode,
-            "disposition":disposition,"docker_targets":rows,"host_targets":paths,"policy":config,
+            "disposition":disposition,"docker_targets":rows,"host_targets":host_rows,"policy":config,
             "daemon":live.get("daemon"),"inventory_status":live.get("status"),"blockers":blockers,
             "allocation":allocation_summary([x.get("evidence",{}) for x in paths]),
             "recovery":"UNVERIFIED","authorization":"BLOCKED","execution_plan":False,
@@ -355,4 +433,7 @@ def compare_intent(doc,config):
     result=intent_review(doc["mode"],doc["docker_targets"],paths,doc["disposition"],config,live)
     result["prior_digest"]=rp.digest(doc)
     result["daemon_match"]=bool(doc.get("daemon") and doc.get("daemon")==live.get("daemon"))
+    if not result["daemon_match"]: result["blockers"].append({"reason":"DAEMON_DRIFT"})
+    for row in paths:
+        if not row["prior_metadata_match"]: result["blockers"].append({"path":row["path"],"reason":"HOST_METADATA_DRIFT_OR_MISSING"})
     return result

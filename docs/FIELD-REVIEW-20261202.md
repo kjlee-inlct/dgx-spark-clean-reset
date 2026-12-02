@@ -20,7 +20,7 @@ ALREADY_SUPPORTED means use existing contract; DEFER means no feature expansion;
 | UX-009 | backup verification is downstream | DEFER; no gate relaxation |
 | UX-010 | CLI + menu may both print BLOCKED | NEED_EVIDENCE; missing Conda corrected separately |
 | UX-011 | network full ID selection | DEFER; network protected |
-| UX-012 | original ID detail unresolved | NEED_EVIDENCE; do not renumber |
+| UX-012 | historical menu 07 review: default network and attached network blockers not distinguished | FIX; distinct diagnostic blockers in recovery/docker_recreate.py |
 | UX-013 | namespace CLI target explicit | ALREADY_SUPPORTED; known target paths and --root |
 | UX-014 | single-file reclaim contract | NOT_A_BUG; batch deletion deferred |
 | UX-015 | namespace permissions | FIX (diagnostic only); privilege/coverage remain unresolved |
