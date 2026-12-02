@@ -19,3 +19,6 @@
 
 ## v0.9.5 추가 수용 항목 (NOT_RUN)
 별도 빈 disposable daemon에서 network_trial 및 rootfs_trial을 수행한다. network 설정 비교와 rootfs import ID 확인은 전체 container/network 복구 인증이 아니다. Bind mount 경로 및 데이터 백업 범위를 검토한다. Volume drift 결과만으로 삭제하지 않는다. 시험 자원 보존. TEST-PLAN.md 및 FEATURE-MATRIX.md 참조.
+
+## v0.9.6 (NOT_RUN)
+별도 시험 파일 및 다른 파일시스템 백업으로 quarantine/restore/purge 시험. 열린 mmap/FD 차단, 실제 disk delta 및 복원 hash 확인. 운영 PLE 삭제 금지 권고. Cache는 재생성 시험 필요.

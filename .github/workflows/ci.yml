@@ -18,3 +18,5 @@ jobs:
       - run: python3 -m recovery.network_trial --help
       - run: python3 -m recovery.rootfs_trial --help
       - run: python3 -m backup.bind_inventory --help
+      - run: python3 -m cleanup.file_reclaim --help
+      - run: python3 -m cleanup.cache_purge --help

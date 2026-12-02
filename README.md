@@ -1,4 +1,4 @@
-# DGX Spark Clean Reset (v0.9.5)
+# DGX Spark Clean Reset (v0.9.6)
 DGX OS, NVIDIA driver, CUDA, Docker Engine, SSH/Network 및 개발 소스를 유지하기 위한 audit-first 도구. Python 3.11+.
 ## 시작 (조회/계획)
 ```bash
@@ -9,9 +9,9 @@ python3 wizard.py review reports/review-v095.json
 bash tests/test_dry_run.sh
 python3 -m unittest discover -s tests -v
 ```
-실제 Docker 삭제는 명시적 custom/docker-only image 계획만 조건부 허용(설정/데이터 백업, 별도 daemon load 증거, 사용자 승인 필요). clean.sh/manager.py/reset_plan.py의 Docker apply는 차단. Full/keep-models/PLE-only apply 차단. PLE 파일 신규 격리/삭제 및 cache purge 차단. Cache/venv 격리와 user AI service 상태 변경은 별도 제한 CLI. 시스템 설정 자동 원복 없음.
+실제 Docker 삭제는 명시적 custom/docker-only image 계획만 조건부 허용(설정/데이터 백업, 별도 daemon load 증거, 사용자 승인 필요). clean.sh/manager.py/reset_plan.py의 Docker apply는 차단. Full/keep-models/PLE-only apply 차단. 별도 file_reclaim 및 cache_purge CLI에서 제한적 실제 공간 회수 지원(실장비 미검증). 기존 PLE apply 경로는 차단. Cache/venv 격리와 user AI service 상태 변경은 별도 제한 CLI. 시스템 설정 자동 원복 없음.
 ## 현재 문서 (이전 버전 문서는 이력)
-- [v0.9.5 사용법](docs/V095.md)
+- [v0.9.5 사용법](docs/V096.md)
 - [기능 상태](docs/FEATURE-MATRIX.md)
 - [로드맵](docs/ROADMAP.md)
 - [안전 계약](docs/SAFETY-CONTRACT.md)

@@ -59,7 +59,7 @@ def review(config):
     docker=data.get("docker",{})
     return {"schema":1,"inventory":data,"docker_review":classify_docker(docker),
             "modes":{k:{"status":v[0],"reason":v[1]} for k,v in MODES.items()},
-            "host_cleanup":{"ple":"BLOCKED","models":"BLOCKED","cache_purge":"BLOCKED",
+            "host_cleanup":{"ple":"LIMITED_SEPARATE_CLI","models":"SINGLE_FILE_ONLY","cache_purge":"LIMITED_SEPARATE_CLI",
                 "venv_purge":"BLOCKED","conda":"BLOCKED","live_settings":"BLOCKED",
                 "cache_venv_quarantine":"SEPARATE_REVIEWED_CLI","user_service":"SEPARATE_REVIEWED_CLI"},
             "overall":"NOT_CERTIFIED"}
@@ -157,7 +157,7 @@ def dispatch(choice,config):
 
 def menu(config):
     while True:
-        print("\n=== DGX Spark Clean Reset v0.9.5 | REVIEW ONLY ===")
+        print("\n=== DGX Spark Clean Reset v0.9.6 | REVIEW ONLY ===")
         for k,(label,status) in MENU.items(): print(f"[{k}] {label} {status}")
         try:
             choice=input("> ").strip().upper()
