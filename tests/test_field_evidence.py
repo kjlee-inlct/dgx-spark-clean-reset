@@ -69,4 +69,22 @@ class FieldEvidenceTests(unittest.TestCase):
         self.assertFalse(r["execution_plan"])
         self.assertEqual(r["checks"]["global_writer_fence"],"UNVERIFIED")
         self.assertEqual(r["authorization"],"BLOCKED")
+    def test_candidate_filter_largest(self):
+        rows=[{"path":"/tmp/a"},{"path":"/tmp/b"},{"path":"/tmp/c"}]
+        self.assertEqual(field.candidate_page(rows,"",2),(rows[:2],3))
+        self.assertEqual(field.candidate_page(rows,"/b"),([rows[1]],1))
+
+    @patch("core.field_evidence.ev.target_report",return_value={"targets":[]})
+    @patch("core.field_evidence.ev.compare_intent")
+    def test_prior_identity_change_visible(self,compare,observe):
+        with TemporaryDirectory() as d:
+            p=Path(d); x=p/"model"; x.write_bytes(b"before")
+            root={"path":str(p),"evidence":ev.tree_evidence(p)}
+            intent={"kind":"CLEANUP_INTENT_REVIEW","mode":"custom","host_targets":[root]}
+            x.write_bytes(b"changed after")
+            compare.return_value={"host_targets":[{"path":str(p),"evidence":ev.tree_evidence(p)}],"blockers":[]}
+            result=field.collect(intent,{},[str(x)])
+            self.assertEqual(result["target_reviews"][0]["prior_identity_status"],"CHANGED")
+            self.assertEqual(result["checks"]["selected_file_prior_identity"],"REVIEW_REQUIRED")
+            self.assertFalse(result["execution_plan"])
 if __name__=="__main__": unittest.main()

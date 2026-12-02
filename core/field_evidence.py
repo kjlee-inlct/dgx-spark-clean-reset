@@ -13,12 +13,21 @@ def candidates(intent):
             for path in item.get("paths",[]):
                 if not Path(path).is_absolute() or Path(root["path"]) not in Path(path).parents: continue
                 if path not in rows:
-                    rows[path]={"path":path,"bytes":item["bytes"],"device":item["device"],"inode":item["inode"],"roots":[]}
+                    rows[path]={"path":path,"bytes":item["bytes"],"device":item["device"],"inode":item["inode"],
+                                "mtime_ns":item.get("mtime_ns"),"roots":[]}
                 r=rows[path]
-                if (r["device"],r["inode"],r["bytes"])!=(item["device"],item["inode"],item["bytes"]):
+                if (r["device"],r["inode"],r["bytes"],r["mtime_ns"])!=(item["device"],item["inode"],item["bytes"],item.get("mtime_ns")):
                     r["conflict"]=True
                 if root["path"] not in r["roots"]: r["roots"].append(root["path"])
     return sorted(rows.values(),key=lambda x:(-x["bytes"],x["path"]))
+
+def candidate_identity(row):
+    return [row["device"],row["inode"],row["bytes"],row.get("mtime_ns")]
+
+def candidate_page(rows,query="",limit=50):
+    if limit<1 or limit>100: raise ValueError("invalid candidate display limit")
+    matches=[r for r in rows if query.lower() in r["path"].lower()]
+    return matches[:limit],len(matches)
 
 def exact_identity(raw):
     p=Path(raw)
@@ -64,16 +73,30 @@ def collect(intent,config,selection,privileged=False,source=None,mode=None):
     if mode is not None and intent.get("mode")!=mode: raise ValueError("intent mode mismatch")
     fresh=ev.compare_intent(intent,config)
     available={r["path"]:r for r in candidates(fresh)}
-    if len(selection)!=len(set(selection)) or any(p not in available for p in selection):
-        raise ValueError("selection no longer present in fresh intent metadata")
+    original={r["path"]:r for r in candidates(intent)}
+    if len(selection)!=len(set(selection)) or any(p not in original or p not in available for p in selection):
+        raise ValueError("selection absent from original or fresh intent metadata")
     normal=ev.target_report(selection) if selection else None
     elevated=ev.safe_call(ev.elevated_target_report,selection) if selection and privileged else None
-    targets=[target_result(available[p],normal,elevated) for p in selection]
+    targets=[]
+    for p in selection:
+        old,new=original[p],available[p]
+        row=target_result(new,normal,elevated)
+        old_id,new_id=candidate_identity(old),candidate_identity(new)
+        if old.get("conflict") or new.get("conflict") or old_id[:3]!=new_id[:3] or (old_id[3] is not None and new_id[3] is not None and old_id[3]!=new_id[3]):
+            status="CHANGED"
+        elif None in old_id or None in new_id: status="INCOMPLETE_PRIOR_IDENTITY"
+        else: status="METADATA_MATCH"
+        row["prior_identity_status"]=status
+        row["prior_metadata_identity"]=old_id
+        row["fresh_metadata_identity"]=new_id
+        targets.append(row)
     checks={
         "intent_policy":"MATCHED",
         "daemon":"MATCHED" if fresh.get("daemon_match") else "UNVERIFIED",
         "resource_review":"BLOCKERS_PRESENT" if fresh.get("blockers") else "NO_BLOCKERS_OBSERVED",
         "selected_file_observations":"OBSERVED" if targets else "NOT_RUN",
+        "selected_file_prior_identity":"REVIEW_REQUIRED" if any(x["prior_identity_status"]!="METADATA_MATCH" for x in targets) else ("METADATA_MATCH" if targets else "NOT_RUN"),
         "global_writer_fence":"UNVERIFIED",
         "backup_restore":"PENDING_AUXILIARY_REVIEW",
         "discard_execution_contract":"NOT_ACCEPTED",

@@ -254,8 +254,17 @@ def dispatch(choice,config):
             intent,source=ev.load_report(pick_local_report(choice+"-intent-*.json"))
             if intent.get("mode")!=mode or intent.get("policy")!=config: raise ValueError("intent mode or policy changed")
             candidates=field.candidates(intent)
-            print("Largest observed files first. Select exact files for fresh writer evidence; blank skips.")
-            rows=ev.choose(candidates,"Select writer evidence targets",lambda r:r["path"]+" "+str(r["bytes"])+" bytes")
+            rows=[]
+            if candidates:
+                while True:
+                    query=input("Filter file paths (blank shows largest 50): ").strip()
+                    page,total=field.candidate_page(candidates,query)
+                    print("Showing",len(page),"of",total,"matching files;",len(candidates),"total. Refine filter for other targets.")
+                    if not page:
+                        if input("Try another filter? [y/N]: ").strip().lower()=="y": continue
+                        break
+                    rows=ev.choose(page,"Select exact files for fresh writer evidence",lambda r:r["path"]+" "+str(r["bytes"])+" bytes")
+                    if rows or input("Try another filter? [y/N]: ").strip().lower()!="y": break
             privileged=False
             if rows and os.geteuid()!=0:
                 privileged=input("Trusted checkout: run privileged read-only observation? Type OBSERVE: ").strip()=="OBSERVE"

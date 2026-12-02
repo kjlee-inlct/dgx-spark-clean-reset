@@ -61,11 +61,20 @@ def summarize(data):
     if "docker_review" in data:
         out["docker_status_counts"]=dict(Counter(r.get("cleanup_status","UNKNOWN") for r in data["docker_review"]))
     if isinstance(data.get("allocation"),dict): out["allocation"]=data["allocation"]
+    if data.get("kind")=="FIELD_EVIDENCE_REVIEW":
+        out["checks"]=data.get("checks",{})
+        out["target_reviews"]=[{"path":r["path"],"prior_identity_status":r.get("prior_identity_status"),
+            "observations":r.get("observations",[]),"writer_fence":r.get("writer_fence")}
+            for r in data.get("target_reviews",[])[:20]]
+        out["fresh_blockers"]=data.get("fresh_intent",{}).get("blockers",[])[:20]
     if isinstance(data.get("blockers"),list): out["blockers"]=data["blockers"][:20]
     if isinstance(data.get("targets"),list):
         summaries=[]
         for row in data["targets"][:20]:
-            if "evidence" in row:
+            if "details" in row and "unit" in row:
+                summaries.append({"unit":row["unit"],"scope":row.get("scope"),"class":row.get("class"),
+                    "details":row["details"]})
+            elif "evidence" in row:
                 e=row["evidence"]; maps=e.get("mapping",{}); ns=e.get("namespaces",{})
                 summaries.append({"path":row.get("path"),"status":e.get("status"),"identity":e.get("identity"),
                     "maps":len(maps.get("matches",[])),"fd":len(maps.get("fd_matches",[])),
@@ -208,10 +217,10 @@ def tree_evidence(raw,limit=100000):
                     if name in dirs: dirs.remove(name)
                 elif stat.S_ISREG(s.st_mode):
                     key=(s.st_dev,s.st_ino)
-                    row=inodes.setdefault(key,{"bytes":s.st_size,"allocated":s.st_blocks*512,"nlink":s.st_nlink,"seen":0,"path":str(x),"device":s.st_dev,"inode":s.st_ino,"paths":[]})
+                    row=inodes.setdefault(key,{"bytes":s.st_size,"allocated":s.st_blocks*512,"nlink":s.st_nlink,"seen":0,"path":str(x),"device":s.st_dev,"inode":s.st_ino,"mtime_ns":s.st_mtime_ns,"paths":[]})
                     row["seen"]+=1
                     row["paths"].append(str(x))
-                    if (row["bytes"],row["allocated"],row["nlink"])!=(s.st_size,s.st_blocks*512,s.st_nlink):
+                    if (row["bytes"],row["allocated"],row["nlink"],row["mtime_ns"])!=(s.st_size,s.st_blocks*512,s.st_nlink,s.st_mtime_ns):
                         errors.append({"status":"UNVERIFIED","error":"inode metadata drift","path":str(x)})
                 elif not stat.S_ISDIR(s.st_mode):
                     boundaries.append({"path":str(x),"kind":"SPECIAL"})
