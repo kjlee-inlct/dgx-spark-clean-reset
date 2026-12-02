@@ -31,9 +31,67 @@ def save_report(label,data):
     p=report_dir()/(label+"-"+datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]+".json")
     rp.save(p,data)
     with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+    sidecar=p.with_suffix(p.suffix+".sha256")
+    fd=os.open(sidecar,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,"w") as stream: stream.write(digest+"\n")
     print("Saved local report:",p,"SHA256:",digest)
     print("Reports may contain private information; do not share raw reports.")
     return p
+
+def load_report(path):
+    """Read JSON once and compare an optional locally captured hash."""
+    p=Path(path).absolute()
+    if p.resolve()!=p or not p.is_file(): raise ValueError("canonical report file required")
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,"rb") as stream: raw=stream.read()
+    digest=hashlib.sha256(raw).hexdigest()
+    sidecar=p.with_suffix(p.suffix+".sha256")
+    status="NO_RECORDED_HASH"
+    if sidecar.exists() or sidecar.is_symlink():
+        if sidecar.is_symlink() or not sidecar.is_file(): raise ValueError("unsafe report checksum")
+        expected=sidecar.read_text().strip()
+        if expected!=digest: raise ValueError("report checksum mismatch")
+        status="LOCAL_HASH_MATCH"
+    return json.loads(raw),{"path":str(p),"file_sha256":digest,"integrity":status}
+
+def summarize(data):
+    """Short, actionable terminal summary. Full private evidence stays in the report."""
+    if not isinstance(data,dict): return {"rows":len(data) if isinstance(data,list) else None}
+    out={k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in data.items() if k not in ("output","value")}
+    if "docker_review" in data:
+        out["docker_status_counts"]=dict(Counter(r.get("cleanup_status","UNKNOWN") for r in data["docker_review"]))
+    if isinstance(data.get("allocation"),dict): out["allocation"]=data["allocation"]
+    if isinstance(data.get("blockers"),list): out["blockers"]=data["blockers"][:20]
+    if isinstance(data.get("targets"),list):
+        summaries=[]
+        for row in data["targets"][:20]:
+            if "evidence" in row:
+                e=row["evidence"]; maps=e.get("mapping",{}); ns=e.get("namespaces",{})
+                summaries.append({"path":row.get("path"),"status":e.get("status"),"identity":e.get("identity"),
+                    "maps":len(maps.get("matches",[])),"fd":len(maps.get("fd_matches",[])),
+                    "pids_seen":maps.get("pids_seen"),"maps_pids_read":maps.get("maps_pids_read"),
+                    "fd_pids_read_without_errors":maps.get("fd_pids_read_without_errors"),
+                    "namespace_pids_read":ns.get("pids_read"),"namespace_pids_seen":ns.get("pids_seen"),
+                    "errors":maps.get("error_counts",{}),"complete":e.get("complete")})
+            else:
+                inv=row.get("inventory",{}); recovery=row.get("recovery",{})
+                summaries.append({"target":inv.get("target",row.get("target")),"name":inv.get("name"),
+                    "class":inv.get("class"),"protection_reasons":inv.get("protection_reasons",[]),
+                    "recovery_status":recovery.get("status"),"blockers":recovery.get("blockers",[])})
+        out["target_summary"]=summaries
+    if isinstance(data.get("roots"),list):
+        out["root_summary"]=[{"path":r["path"],"allocated":r.get("tree",{}).get("allocated_bytes_unique"),
+            "files":r.get("tree",{}).get("unique_regular_files"),"errors":len(r.get("tree",{}).get("errors",[])),
+            "truncated":r.get("tree",{}).get("truncated")} for r in data["roots"][:20]]
+    if isinstance(data.get("candidates"),list):
+        out["candidate_summary"]=[{k:r.get(k) for k in ("path","bytes","status")} for r in data["candidates"][:20]]
+    if isinstance(data.get("conda"),dict): out["conda_status"]=data["conda"].get("status")
+    if isinstance(data.get("python"),dict): out["python_candidates"]=len(data["python"].get("candidates",[]))
+    if isinstance(data.get("services"),dict):
+        out["service_counts"]={scope:dict(Counter(r.get("class","UNKNOWN") for r in group.get("units",{}).get("candidates",[]))) for scope,group in data["services"].items()}
+    if all(k in data for k in ("data","model","settings","manual")):
+        out["backup_status"]={k:(v.get("status","MANIFEST_OBSERVED") if isinstance(v,dict) else "DIGEST_OBSERVED") for k,v in ((k,data[k]) for k in ("data","model","settings","manual"))}
+    return out
 
 def error_record(exc):
     return {"status":"UNVERIFIED","errno":getattr(exc,"errno",None),"error":str(exc)}
@@ -49,13 +107,16 @@ def selections(value,count):
         raise ValueError("invalid selection")
     return [n-1 for n in nums]
 
-def choose(rows,label,format_row,optional=False):
+def choose(rows,label,format_row,optional=False,single=False):
     if not rows: print("No candidates"); return []
     for i,row in enumerate(rows,1): print(i,format_row(row))
     while True:
         value=input(label+" (space/comma separated, blank cancels): ").strip()
         if not value: return []
-        try: return [rows[i] for i in selections(value,len(rows))]
+        try:
+            indexes=selections(value,len(rows))
+            if single and len(indexes)!=1: raise ValueError("select one")
+            return [rows[i] for i in indexes]
         except ValueError: print("Invalid selection; enter listed numbers.")
 
 def root_choices(home,docker):
@@ -223,7 +284,7 @@ def capture_review(fn,*args):
     out=io.StringIO()
     try:
         with contextlib.redirect_stdout(out): value=fn(*args)
-        return {"status":"OBSERVED","output":out.getvalue(),"value":value,"authorization":"BLOCKED"}
+        return {"status":"PLAN_ONLY","output":out.getvalue(),"value":value,"authorization":"BLOCKED"}
     except Exception as exc:
         return {**error_record(exc),"output":out.getvalue(),"authorization":"BLOCKED"}
 
@@ -414,11 +475,24 @@ def intent_review(mode,rows,paths,disposition,config,live=None):
             blockers.append({"path":row["path"],"reason":"RETAINED_OR_ACTIVE_MOUNT_REFERENCE"})
         if tree.get("outside_link_candidates"):
             blockers.append({"path":row["path"],"reason":"EXTERNAL_HARDLINK_REVIEW_REQUIRED"})
-    # This report cannot attest writer fencing, recovery or disposal readiness.
+    # Explicit workflow contract, not a runnable plan. Keep existing recovery engine separate.
+    phases=[]
+    for kind in ("container","image","volume","network"):
+        for row in rows:
+            if row.get("kind")==kind:
+                phases.append({"kind":kind,"target":row["target"],"identity":row.get("identity"),
+                    "action":"REVIEW_ONLY","required":["live identity","protection/dependencies","operator approval"]})
+    for row in host_rows:
+        phases.append({"kind":row.get("kind","storage"),"target":row["path"],"action":"REVIEW_ONLY",
+            "required":["Git/mount/link boundaries","fresh writer evidence","operator approval"]})
+    contract={"kind":"RECOVERY_REQUIRED" if disposition=="recover" else "INTENTIONAL_DISCARD_NO_RECOVERY_CLAIM",
+              "required_evidence":["settings/data/restore evidence per existing recovery gate"] if disposition=="recover" else
+              ["verified metadata provenance","retained resource review","explicit irreversible-loss acknowledgement","separate exact target approval"],
+              "execution_status":"BLOCKED","phases":phases}
     blockers.append({"reason":"WRITER_AND_EXECUTION_CONTRACT_NOT_ACCEPTED"})
     return {"review_schema":1,"kind":"CLEANUP_INTENT_REVIEW","mode":mode,
             "disposition":disposition,"docker_targets":rows,"host_targets":host_rows,"policy":config,
-            "daemon":live.get("daemon"),"inventory_status":live.get("status"),"blockers":blockers,
+            "daemon":live.get("daemon"),"inventory_status":live.get("status"),"blockers":blockers,"contract":contract,
             "allocation":allocation_summary([x.get("evidence",{}) for x in paths]),
             "recovery":"UNVERIFIED","authorization":"BLOCKED","execution_plan":False,
             "note":"Intent only. Discard is not approval, does not relax protection, and cannot be passed as a wizard execution plan."}

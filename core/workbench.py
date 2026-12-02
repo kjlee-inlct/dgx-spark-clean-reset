@@ -115,10 +115,7 @@ def module(name,*args):
 def report(label,data):
     """Save full local evidence, display concise counts; detail is opt-in."""
     ev.save_report(label,data)
-    if isinstance(data,dict):
-        summary={k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in data.items()}
-        show(summary)
-    else: print("Rows:",len(data))
+    show(ev.summarize(data))
     if input("Show full JSON? [y/N]: ").strip().lower()=="y": show(data)
 
 def row_label(row):
@@ -142,7 +139,7 @@ def pick_roots():
     return rows,docker
 
 def pick_backup():
-    rows=ev.choose(ev.backup_choices(),"Select backup directory",str)
+    rows=ev.choose(ev.backup_choices(),"Select backup directory",str,single=True)
     if rows:
         if len(rows)!=1: raise ValueError("select one backup")
         return str(rows[0])
@@ -150,14 +147,17 @@ def pick_backup():
 
 def pick_local_report(pattern="*.json",optional=False):
     choices=[p for p in sorted(ev.report_dir().glob(pattern)) if p.is_file() and not p.is_symlink()]
-    rows=ev.choose(choices,"Select report",str)
+    rows=ev.choose(choices,"Select report",str,single=True)
     if not rows and optional: return None
     if not rows:
-        p=Path(ask("Existing JSON path"))
-        if not p.is_file() or p.is_symlink(): raise ValueError("regular report required")
-        return p
+        return Path(ask_path("Existing JSON path","file"))
     if len(rows)!=1: raise ValueError("select one report")
     return rows[0]
+
+def read_report(path):
+    data,identity=ev.load_report(path)
+    print("Report SHA256:",identity["file_sha256"],"integrity:",identity["integrity"])
+    return data
 
 def image_plan(config,mode):
     inv=inventory.collect_docker(config)
@@ -180,7 +180,7 @@ def dispatch(choice,config):
     elif choice=="02":
         action=ask_choice("Baseline action",("capture","compare"))
         if action=="capture": report("02-baseline",runner.capture())
-        elif action=="compare": report("02-comparison",runner.compare(rp.load(pick_local_report()),rp.load(pick_local_report())))
+        elif action=="compare": report("02-comparison",runner.compare(read_report(pick_local_report()),read_report(pick_local_report())))
         else: raise ValueError("invalid action")
     elif choice=="03": report("03-settings",settings_provenance.inspect())
     elif choice in ("04","07"):
@@ -203,7 +203,7 @@ def dispatch(choice,config):
         if os.geteuid()!=0: print("Ordinary-user coverage may be partial; no automatic elevation.")
         action=ask_choice("Choose discovered files or explicit paths",("report","path"))
         if action=="report":
-            data=rp.load(pick_local_report("10-storage-*.json"))
+            data=read_report(pick_local_report("10-storage-*.json"))
             choices=[]
             for root in data.get("roots",[]):
                 for row in root.get("discovery",{}).get("candidates",[]):
@@ -271,7 +271,7 @@ def dispatch(choice,config):
         previous=None
         if mode=="ple-only":
             p=pick_local_report("09-namespace-*.json",optional=True)
-            if p: previous=rp.load(p)
+            if p: previous=read_report(p)
         data=ev.mode_report(mode,review(config),previous)
         if mode=="ple-only" and previous is not None and os.geteuid()!=0:
             if input("Fresh privileged target review (trusted checkout only)? Type OBSERVE to consent: ").strip()=="OBSERVE":
@@ -296,19 +296,23 @@ def dispatch(choice,config):
     elif choice=="S":
         root=m.ROOT/"sessions"
         choices=[p for p in sorted(root.iterdir()) if p.is_dir() and not p.is_symlink()] if root.is_dir() and not root.is_symlink() else []
-        rows=ev.choose(choices,"Select session",str)
+        rows=ev.choose(choices,"Select session",str,single=True)
         path=rows[0] if len(rows)==1 else Path(ask_path("Session directory","directory"))
         report("S-journal",ev.safe_call(session.history,path))
     elif choice=="V":
         action=ask_choice("Verification",("system","plan","compare"))
         if action=="system": report("V-system",sa.command(["bash",str(m.ROOT/"verify.sh")]))
         elif action=="compare":
-            a,b=rp.load(pick_local_report()),rp.load(pick_local_report())
-            report("V-plan-comparison",{"same_document":a==b,"first_digest":rp.digest(a),"second_digest":rp.digest(b),
+            a,first=ev.load_report(pick_local_report())
+            b,second=ev.load_report(pick_local_report())
+            report("V-plan-comparison",{"same_document":a==b,"first_file":first,"second_file":second,"first_digest":rp.digest(a),"second_digest":rp.digest(b),
                 "first_items":a.get("docker",{}).get("items"),"second_items":b.get("docker",{}).get("items"),"authorization":"BLOCKED"})
         else:
-            plan=rp.load(pick_local_report())
-            if plan.get("kind")=="CLEANUP_INTENT_REVIEW": report("V-intent",ev.safe_call(ev.compare_intent,plan,config))
+            plan,source=ev.load_report(pick_local_report())
+            if plan.get("kind")=="CLEANUP_INTENT_REVIEW":
+                result=ev.safe_call(ev.compare_intent,plan,config)
+                result["source_report"]=source
+                report("V-intent",result)
             else:
                 settings=input("Select settings backup? [y/N]: ").strip().lower()=="y"
                 data=input("Select data backup? [y/N]: ").strip().lower()=="y"
@@ -316,6 +320,7 @@ def dispatch(choice,config):
                 data_path=pick_backup() if data else None
                 result=ev.safe_call(plan_review,plan,config,settings_path,data_path)
                 result["plan_digest"]=rp.digest(plan)
+                result["source_report"]=source
                 result["authorization"]="BLOCKED"
                 result["settings_review"]=ev.safe_call(engine.backup_digest,settings_path) if settings_path else "NOT_RUN"
                 result["data_review"]=ev.safe_call(backup_gate.check,plan,data_path) if data_path else "NOT_RUN"

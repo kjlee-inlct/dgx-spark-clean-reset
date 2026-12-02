@@ -92,7 +92,23 @@ class GateReviewTests(unittest.TestCase):
         target="a"*64
         containers=[{"target":target,"pid":22}]
         units=[("vllm.service","system")]
-        links=ev.process_links("0::/system.slice/docker-"+target+".scope/vllm.service",containers,3)
+        links=ev.process_links("0::/system.slice/docker-"+target+".scope/vllm.service",containers,units,3)
         self.assertEqual({r["kind"] for r in links},{"container","service"})
-        self.assertEqual(ev.process_links("0::/not-vllm.service",containers,3),[])
+        self.assertEqual(ev.process_links("0::/not-vllm.service",containers,units,3),[])
+    def test_report_hash_and_tamper(self):
+        with TemporaryDirectory() as d,patch("core.wizard_evidence.m.ROOT",Path(d)):
+            p=ev.save_report("test",{"value":1})
+            data,source=ev.load_report(p)
+            self.assertEqual(data,{"value":1})
+            self.assertEqual(source["integrity"],"LOCAL_HASH_MATCH")
+            p.write_text('{"value":2}')
+            with self.assertRaises(ValueError): ev.load_report(p)
+    def test_discard_not_executable(self):
+        r=ev.intent_review("custom",[],[],"discard",{})
+        self.assertEqual(r["contract"]["kind"],"INTENTIONAL_DISCARD_NO_RECOVERY_CLAIM")
+        self.assertEqual(r["contract"]["execution_status"],"BLOCKED")
+        self.assertFalse(r["execution_plan"])
+    def test_single_selection_retry(self):
+        with patch("builtins.input",side_effect=["1,2","2"]):
+            self.assertEqual(ev.choose(["a","b"],"one",str,single=True),["b"])
 if __name__=="__main__": unittest.main()

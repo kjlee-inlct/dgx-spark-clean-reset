@@ -12,3 +12,5 @@ See [FIELD-REVIEW-20261202.md](FIELD-REVIEW-20261202.md) for operator menu 01–
 Wizard-first correction: [WIZARD-EVIDENCE-20261202.md](WIZARD-EVIDENCE-20261202.md) supersedes earlier CLI substitution decisions for collection/UX. All 40 remain Wizard requirements; implementation and evidence status separate. No apply scope expansion.
 
 Third Wizard correction: see latest section of WIZARD-EVIDENCE-20261202.md. Review-only evidence/gate features remain distinct from destructive execution; new privileged path explicitly opt-in. Exact SHA CI and real-device collection required.
+
+UX-012 recovered: default vs attached network blockers, fixed. Latest Wizard review code and remaining real-device/contract blockers are indexed in WIZARD-EVIDENCE-20261202.md and WIZARD-CANDIDATE-MATRIX.md. No raw field logs or deletion.
