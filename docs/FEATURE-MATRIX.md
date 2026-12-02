@@ -13,3 +13,6 @@
 | System service/kernel/mount | 조사/staging | BLOCKED | NOT_RUN |
 | Full/keep-models/PLE-only | 검토 | BLOCKED | NOT_RUN |
 CPU/CI 성공은 실장비 수용과 다르다. 최신 안전 계약 우선, 과거 버전 문서는 이력이다.
+
+## Field review source update
+Prior baseline menu review 01–18 executed: 7 PASS, 10 PARTIAL, 1 BLOCKED (operator handoff). This is not destructive acceptance. Current Wizard source changes and pending real-device evidence are in [WIZARD-CANDIDATE-MATRIX.md](WIZARD-CANDIDATE-MATRIX.md). New SHA real-device retest and auxiliary menus remain NOT_RUN. Intent review does not authorize deletion.

@@ -14,3 +14,6 @@ Wizard-first correction: [WIZARD-EVIDENCE-20261202.md](WIZARD-EVIDENCE-20261202.
 Third Wizard correction: see latest section of WIZARD-EVIDENCE-20261202.md. Review-only evidence/gate features remain distinct from destructive execution; new privileged path explicitly opt-in. Exact SHA CI and real-device collection required.
 
 UX-012 recovered: default vs attached network blockers, fixed. Latest Wizard review code and remaining real-device/contract blockers are indexed in WIZARD-EVIDENCE-20261202.md and WIZARD-CANDIDATE-MATRIX.md. No raw field logs or deletion.
+
+## Wizard-first field handoff (latest)
+Use WIZARD-CANDIDATE-MATRIX.md and WIZARD-EVIDENCE-20261202.md as the current candidate record. UX-012 identified and fixed. The Wizard review path supports automatic private reports, selected resource and root review, target-specific privileged observation by explicit opt-in, and fresh intent gate diagnostics. New branch CI must be checked at exact SHA; real DGX acceptance pending. Use the existing checkout when possible (without discarding tracked work) to retain historical reports/backups. Review source before privileged observation. Actual cleanup/discard execution and production certification remain blocked. After relevant Wizard source regression, collect missing device evidence; then auxiliary menus. No broad new feature release.
