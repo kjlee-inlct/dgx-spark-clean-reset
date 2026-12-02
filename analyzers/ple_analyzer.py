@@ -1,5 +1,6 @@
 """파일 매핑 후보 및 명시적 파일의 device/inode 기반 조사."""
 import os
+import errno
 from pathlib import Path
 import re
 import stat
@@ -38,6 +39,11 @@ def is_candidate(entry):
     path=entry["path"].removesuffix(" (deleted)").lower()
     return bool(entry["inode"] and candidate_name(path))
 
+def scan_error(pid,source,exc):
+    code=getattr(exc,"errno",None)
+    kind="RACE_POSSIBLE" if code in (errno.ENOENT,errno.ESRCH) else ("PERMISSION" if code in (errno.EACCES,errno.EPERM) else "OTHER")
+    return {"pid":str(pid),"source":source,"error":str(exc),"errno":code,"kind":kind}
+
 def scan(proc=Path("/proc"), target=None, detailed=False):
     """권한 오류, 종료 경쟁, PID namespace 한계를 명시한다."""
     identity=None
@@ -57,7 +63,7 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
                 if ((row["device"],row["inode"])==identity if identity else is_candidate(row)):
                     result["matches"].append({"pid":int(p.name),**row})
         except (OSError,ValueError) as exc:
-            result["errors"].append({"pid":p.name,"source":"maps/smaps","error":str(exc)})
+            result["errors"].append(scan_error(p.name,"maps/smaps",exc))
         if identity:
             try:
                 for fd in (p/"fd").iterdir():
@@ -66,9 +72,9 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
                         if ([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)==identity:
                             result["fd_matches"].append({"pid":int(p.name),"fd":fd.name})
                     except OSError as exc:
-                        result["errors"].append({"pid":p.name,"source":"fd","error":str(exc)})
+                        result["errors"].append(scan_error(p.name,"fd",exc))
             except OSError as exc:
-                result["errors"].append({"pid":p.name,"source":"fd directory","error":str(exc)})
+                result["errors"].append(scan_error(p.name,"fd directory",exc))
     result["observed_pss_kib"]=sum(x["metrics_kib"].get("Pss",0) for x in result["matches"]) if detailed else None
     result["note"]="Snapshot only; no absence proof, no global PLE residency claim; shared RSS may be double-counted."
     return result

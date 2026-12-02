@@ -24,8 +24,11 @@ def collect_docker(config):
             try:
                 d=details(kind,target)
                 item={"kind":kind,"target":target,"name":d.get("Name"),"class":protect(kind,target,d,config)}
+                if kind=="image": item["tags"]=d.get("RepoTags") or []
                 if kind=="container":
                     item.update(image=d.get("Image"),mounts=d.get("Mounts",[]),
+                                pid=d.get("State",{}).get("Pid"),
+                                restart=d.get("HostConfig",{}).get("RestartPolicy"),
                                 running=d.get("State",{}).get("Running"),
                                 restarting=d.get("State",{}).get("Restarting"),
                                 networks=sorted((d.get("NetworkSettings",{}).get("Networks") or {}).keys()))

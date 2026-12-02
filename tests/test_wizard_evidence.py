@@ -1,0 +1,63 @@
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import os
+from core import wizard_evidence as ev,workbench
+from analyzers import ple_analyzer
+
+class WizardEvidenceTests(unittest.TestCase):
+    def test_selection_retry(self):
+        with patch("builtins.input",side_effect=["9","1,2"]):
+            self.assertEqual(ev.choose(["a","b"],"select",str),["a","b"])
+    def test_report_exclusive(self):
+        with TemporaryDirectory() as d,patch("core.wizard_evidence.m.ROOT",Path(d)):
+            a=ev.save_report("test",{"a":1}); b=ev.save_report("test",{"a":2})
+            self.assertNotEqual(a,b)
+            self.assertEqual(a.stat().st_mode&0o777,0o600)
+    def test_tree_links_and_git(self):
+        with TemporaryDirectory() as d:
+            p=Path(d); root=p/"tree"; root.mkdir()
+            a=root/"a"; a.write_bytes(b"hello"); os.link(a,p/"outside")
+            (root/"link").symlink_to(p/"outside")
+            (root/".git").mkdir(); (root/".git"/"secret").write_bytes(b"secret")
+            r=ev.tree_evidence(root)
+            self.assertEqual(r["unique_regular_files"],1)
+            self.assertEqual(r["logical_bytes"],5)
+            self.assertEqual(len(r["outside_link_candidates"]),1)
+            self.assertEqual(len(r["symlinks"]),1)
+            self.assertEqual(r["authorization"],"BLOCKED")
+    def test_root_choices_mount_and_missing(self):
+        with TemporaryDirectory() as d:
+            p=Path(d); q=p/"Workspace/llm/repo/hf-cache"; q.mkdir(parents=True)
+            rows=ev.root_choices(p,{"containers":[{"name":"ai","mounts":[{"Type":"bind","Source":str(q),"Destination":"/models"}]}]})
+            row=next(r for r in rows if r["path"]==str(q))
+            self.assertEqual(row["presence"],"PRESENT")
+            self.assertEqual(len(row["provenance"]),2)
+            self.assertTrue(any(r["presence"]=="MISSING" for r in rows))
+    def test_race_not_absence(self):
+        e=ple_analyzer.scan_error(1,"fd",FileNotFoundError(2,"missing"))
+        self.assertEqual(e["kind"],"RACE_POSSIBLE")
+    def test_intent_never_executable(self):
+        r=ev.intent_review("custom",[],[],"discard",{})
+        self.assertFalse(r["execution_plan"])
+        self.assertEqual(r["authorization"],"BLOCKED")
+        self.assertNotIn("docker",r)
+    @patch("core.workbench.report")
+    @patch("core.workbench.ev.venv_report",return_value={"candidates":[]})
+    @patch("core.workbench.conda_discovery.discover",return_value={"status":"NOT_AVAILABLE"})
+    def test_menu12_independent_python(self,conda,venv,report):
+        workbench.dispatch("12",{})
+        self.assertIn("python",report.call_args.args[1])
+    @patch("core.workbench.report")
+    @patch("core.workbench.ev.storage_report",return_value={"roots":[]})
+    @patch("core.workbench.pick_roots",return_value=([{"path":"/missing","presence":"MISSING"}],{}))
+    def test_missing_optional_not_scanned(self,pick,storage,report):
+        workbench.dispatch("10",{})
+        storage.assert_called_once_with([],{})
+        self.assertEqual(report.call_args.args[1]["selected_roots"][0]["presence"],"MISSING")
+    @patch("core.workbench.dispatch")
+    def test_single_digit(self,dispatch):
+        with patch("builtins.input",side_effect=["1","0"]): workbench.menu({})
+        dispatch.assert_called_once_with("01",{})
+if __name__=="__main__": unittest.main()

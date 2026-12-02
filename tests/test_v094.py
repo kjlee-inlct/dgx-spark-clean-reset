@@ -28,10 +28,12 @@ class WorkbenchTests(unittest.TestCase):
     @patch("core.workbench.dispatch")
     def test_exit(self,dispatch,input):
         workbench.menu({}); dispatch.assert_not_called()
+    @patch("core.workbench.report")
     @patch("core.workbench.review",return_value={})
     @patch("core.workbench.m.run")
-    def test_full_review_only(self,run,review):
+    def test_full_review_only(self,run,review,report):
         workbench.dispatch("18",{}); run.assert_not_called()
+        self.assertEqual(report.call_args.args[1]["authorization"],"BLOCKED")
     @patch("core.planner.collect_docker")
     def test_empty_plan_rejected(self,collect):
         with self.assertRaises(ValueError):

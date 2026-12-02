@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import manager as m
 import reset_plan as rp
-from analyzers.ple_analyzer import scan
+from analyzers.ple_analyzer import scan,scan_error
 
 def namespaces(proc=Path("/proc")):
     rows=[]; errors=[]
@@ -15,7 +15,7 @@ def namespaces(proc=Path("/proc")):
         try:
             rows.append({"pid":int(p.name),"pid_ns":os.readlink(p/"ns/pid"),
                          "mount_ns":os.readlink(p/"ns/mnt")})
-        except OSError as e: errors.append({"pid":p.name,"error":str(e)})
+        except OSError as e: errors.append(scan_error(p.name,"namespace",e))
     return {"processes":rows,"errors":errors,"complete":False}
 
 def docker_pids():

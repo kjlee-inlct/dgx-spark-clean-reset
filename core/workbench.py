@@ -2,9 +2,15 @@
 import json
 from pathlib import Path
 import sys
+import subprocess
+import os
 import manager as m
 import reset_plan as rp
 from core import inventory,planner,engine,session,backup_gate
+from core import wizard_evidence as ev
+from analyzers import system_analyzer as sa,settings_provenance,storage_discovery,conda_discovery
+from acceptance import runner
+from cleanup import cache_cleanup
 
 MODES={
     "custom":("CONDITIONAL","Selected image only; backup and independent restore evidence required"),
@@ -90,50 +96,129 @@ def module(name,*args):
         raise ValueError("option-like input not allowed")
     m.run([sys.executable,"-m",name,*map(str,args)])
 
+def report(label,data):
+    """Save full local evidence, display concise counts; detail is opt-in."""
+    ev.save_report(label,data)
+    if isinstance(data,dict):
+        summary={k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in data.items()}
+        show(summary)
+    else: print("Rows:",len(data))
+    if input("Show full JSON? [y/N]: ").strip().lower()=="y": show(data)
+
+def row_label(row):
+    return str(row.get("kind",""))+" "+str(row.get("name") or ", ".join(row.get("tags",[])) or "")+" "+str(row.get("target",""))+" "+str(row.get("cleanup_status",row.get("class","")))
+
+def pick_docker(config,kind=None):
+    inv=inventory.collect_docker(config)
+    rows=classify_docker(inv)
+    return ev.choose([r for r in rows if kind is None or r["kind"]==kind],"Select resources",row_label)
+
+def pick_roots():
+    docker=sa.docker()
+    choices=ev.root_choices(Path.home(),docker)
+    rows=ev.choose(choices,"Select storage roots",lambda r:r["path"]+" "+r["presence"]+" "+", ".join(r["provenance"]))
+    extra=input("Additional absolute directory (blank none): ").strip()
+    if extra:
+        if not Path(extra).is_absolute(): raise ValueError("absolute path required")
+        rows.append({"path":extra,"presence":ev.presence(Path(extra)),"provenance":["explicit"]})
+    return rows,docker
+
+def pick_backup():
+    rows=ev.choose(ev.backup_choices(),"Select backup directory",str)
+    if rows:
+        if len(rows)!=1: raise ValueError("select one backup")
+        return str(rows[0])
+    return ask("Backup directory (explicit path)")
+
+def pick_local_report():
+    rows=ev.choose(sorted(ev.report_dir().glob("*.json")),"Select report",str)
+    if len(rows)!=1: raise ValueError("select one report")
+    return rows[0]
+
 def image_plan(config,mode):
     inv=inventory.collect_docker(config)
     rows=classify_docker(inv)
     choices=[x for x in rows if x["cleanup_status"]=="BACKUP_REQUIRED"]
-    show(rows)
     if not choices: print("No eligible image candidates"); return
-    for i,x in enumerate(choices,1): print(i,x["target"])
-    nums=[int(x) for x in ask("Select image numbers (space or comma separated)").replace(","," ").split()]
-    if not nums or len(set(nums))!=len(nums) or any(n<1 or n>len(choices) for n in nums): raise ValueError("invalid selection")
-    plan=planner.build(mode,[("image",choices[n-1]["target"]) for n in nums],config)
-    show(plan); rp.save(ask("New plan path"),plan)
+    for i,x in enumerate(choices,1): print(i,row_label(x))
+    nums=ev.selections(ask("Select image numbers (space or comma separated)"),len(choices))
+    plan=planner.build(mode,[("image",choices[n]["target"]) for n in nums],config)
+    show(plan)
+    path=input("New plan path (blank automatic): ").strip()
+    if path: rp.save(path,plan); print("Saved plan:",path,"Identity:",rp.digest(plan))
+    else: ev.save_report("image-plan",plan)
 
 def dispatch(choice,config):
-    if choice=="01": show(review(config))
+    if choice=="01": report("01-inventory",review(config))
     elif choice=="02":
         action=ask("capture or compare")
-        if action=="capture": module("acceptance.runner","capture",ask("New report path"))
-        elif action=="compare": module("acceptance.runner","compare",ask("Before JSON"),ask("After JSON"),ask("New report path"))
+        if action=="capture": report("02-baseline",runner.capture())
+        elif action=="compare": report("02-comparison",runner.compare(rp.load(pick_local_report()),rp.load(pick_local_report())))
         else: raise ValueError("invalid action")
-    elif choice=="03": module("analyzers.settings_provenance")
-    elif choice=="04": module("recovery.docker_recreate","container",ask("Full container ID"))
-    elif choice in ("05","14","15"): image_plan(config,"custom" if choice=="14" else "docker-only")
-    elif choice=="06": module("backup.volume_drift",ask("Backup directory"),ask("Trial report filename"))
-    elif choice=="07": module("recovery.docker_recreate","network",ask("Full network ID"))
-    elif choice=="08": m.run(m.DOCKER+["system","df","-v"]); print("Build cache deletion BLOCKED")
+    elif choice=="03": report("03-settings",settings_provenance.inspect())
+    elif choice in ("04","07"):
+        kind="container" if choice=="04" else "network"
+        rows=pick_docker(config,kind)
+        if rows: report(choice+"-"+kind,ev.docker_review(config,kind,[r["target"] for r in rows]))
+    elif choice=="05": image_plan(config,"docker-only")
+    elif choice=="06":
+        p=pick_backup()
+        report("06-backup-review",ev.backup_review(p))
+        name=input("Independent volume trial report filename (blank skips drift review): ").strip()
+        if name: module("backup.volume_drift",p,name)
+    elif choice=="08":
+        report("08-build-cache",sa.command(m.DOCKER+["system","df","-v"]))
+        print("Build cache deletion BLOCKED")
     elif choice=="09":
-        print("Visible namespace only; permission/race errors do not establish global quiescence.")
-        module("analyzers.namespace_analyzer",ask("Absolute file path"))
+        print("Effective UID:",os.geteuid(),"; permission/race errors do not establish global quiescence.")
+        if os.geteuid()!=0: print("Ordinary-user coverage may be partial; no automatic elevation.")
+        action=ask("report (select discovered files) or path (explicit)")
+        if action=="report":
+            data=rp.load(pick_local_report())
+            choices=[]
+            for root in data.get("roots",[]):
+                for row in root.get("discovery",{}).get("candidates",[]):
+                    if row.get("kind")=="FILE_CANDIDATE": choices.append(row)
+            rows=ev.choose(choices,"Select files",lambda r:r["path"]+" "+str(r.get("bytes",0))+" bytes")
+            paths=[r["path"] for r in rows]
+        elif action=="path": paths=[ask("Absolute file path")]
+        else: raise ValueError("invalid action")
+        if paths: report("09-namespace",ev.target_report(paths))
     elif choice=="10":
-        print("Default roots only. For additional known roots: python3 -m analyzers.storage_discovery --root ABSOLUTE_PATH")
-        module("analyzers.storage_discovery")
-    elif choice=="11": module("cleanup.cache_cleanup")
+        rows,docker=pick_roots()
+        paths=[r["path"] for r in rows if r["presence"]=="PRESENT"]
+        data=ev.storage_report(paths,docker)
+        data["selected_roots"]=rows
+        report("10-storage",data)
+    elif choice=="11":
+        rows=cache_cleanup.candidates()
+        report("11-cache",{"candidates":rows,"tree":[ev.safe_call(ev.tree_evidence,r["path"]) for r in rows if r["status"] in ("REVIEW_REQUIRED","OBSERVE_ONLY")],"authorization":"BLOCKED"})
     elif choice=="12":
-        print("Conda deletion BLOCKED; Python/venv not assessed. See python3 -m cleanup.host_cleanup --help")
-        module("analyzers.conda_discovery")
-    elif choice=="13": m.run([sys.executable,str(m.ROOT/"analyze.py"),"services"])
+        report("12-environments",{"conda":ev.safe_call(conda_discovery.discover),"python":ev.venv_report(Path.home()),"authorization":"BLOCKED"})
+    elif choice=="13": report("13-services",ev.runtime_report(config))
+    elif choice in ("14","15"):
+        mode="custom" if choice=="14" else "docker-only"
+        action=ask("intent (all resource review) or image (existing executable plan format)")
+        if action=="image": image_plan(config,mode)
+        elif action=="intent":
+            rows=pick_docker(config)
+            paths=[]
+            if mode=="custom":
+                selected,_=pick_roots()
+                paths=[{"path":r["path"],"evidence":ev.safe_call(ev.tree_evidence,r["path"])} for r in selected if r["presence"]=="PRESENT"]
+            disposition=ask("recover or discard (intent only)")
+            report(choice+"-intent",ev.intent_review(mode,rows,paths,disposition,config))
+        else: raise ValueError("invalid action")
     elif choice in ("16","17","18"):
         mode={"16":"ple-only","17":"keep-models","18":"full"}[choice]
         print(mode,*MODES[mode])
-        print("Review only. Limited host CLI help: python3 -m cleanup.file_reclaim --help; python3 -m cleanup.cache_purge --help")
-        show(review(config))
+        data=review(config)
+        data["review_mode"]=mode
+        data["authorization"]="BLOCKED"
+        report(choice+"-mode",data)
     elif choice=="B":
         kind=ask("data, model or settings")
-        path=ask("Backup directory")
+        path=pick_backup()
         if kind=="data": module("backup.data_backup","verify",path)
         elif kind=="model": module("backup.model_tree","verify",path)
         elif kind=="settings": print("Settings SHA256:",engine.backup_digest(path))
@@ -153,7 +238,11 @@ def dispatch(choice,config):
     elif choice=="V":
         action=ask("system or plan")
         if action=="system": m.run(["bash",str(m.ROOT/"verify.sh")])
-        elif action=="plan": show(plan_review(rp.load(ask("Plan JSON")),config,ask("Settings backup"),ask("Data backup")))
+        elif action=="plan":
+            plan=rp.load(pick_local_report())
+            if plan.get("kind")=="CLEANUP_INTENT_REVIEW": show({"status":"BLOCKED","reason":"Intent review is not executable"})
+            else:
+                show(plan_review(plan,config,input("Settings backup (blank none): ").strip() or None,input("Data backup (blank none): ").strip() or None))
         else: raise ValueError("invalid verification action")
     elif choice=="L":
         for name in ("reports","backups","sessions","logs"):
@@ -170,6 +259,9 @@ def menu(config):
         try:
             choice=input("> ").strip().upper()
             if choice=="0": return
+            if choice.isdecimal(): choice=choice.zfill(2)
             dispatch(choice,config)
         except (EOFError,KeyboardInterrupt): return
+        except subprocess.CalledProcessError as exc:
+            print("Command failed; see diagnostic above (exit",exc.returncode,")")
         except Exception as exc: print("BLOCKED:",exc)

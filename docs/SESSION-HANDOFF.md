@@ -8,3 +8,5 @@ Do not expand delete scope based on mocked tests or local report alone. No autom
 
 ## 2026-12-02 field review continuation
 See [FIELD-REVIEW-20261202.md](FIELD-REVIEW-20261202.md) for operator menu 01–18 results, all 40 candidate decisions, and remaining blockers. FEATURE_FREEZE; no version bump or expanded deletion permissions. Verify exact current HEAD and CI; affected field retest and evidence gathering precede B/R/Q/S/V/L. User cleanup NOT_RUN, production NOT_CERTIFIED. No actual deletion without distinct operator approval.
+
+Wizard-first correction: [WIZARD-EVIDENCE-20261202.md](WIZARD-EVIDENCE-20261202.md) supersedes earlier CLI substitution decisions for collection/UX. All 40 remain Wizard requirements; implementation and evidence status separate. No apply scope expansion.

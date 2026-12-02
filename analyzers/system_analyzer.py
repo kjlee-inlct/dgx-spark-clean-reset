@@ -27,7 +27,9 @@ def kernel():
             "fstab":read("/etc/fstab")}
 
 def classify(name):
-    if re.match(r"^(ollama|vllm|open-webui|orcarouter|blazux)([-@.]|$)",name,re.I):
+    if re.match(r"^(open-webui|portainer|ufw|dbus|cron|nvsm|xrdp|gnome-remote-desktop)([-@.]|$)",name,re.I):
+        return "PROTECTED_CANDIDATE"
+    if re.match(r"^(ollama|vllm|orcarouter|blazux)([-@.]|$)",name,re.I):
         return "AI_CANDIDATE"
     if re.match(r"^(nvidia|nv-|dgx|docker|containerd|ssh|networkmanager|systemd)",name,re.I):
         return "PROTECTED_CANDIDATE"
@@ -39,7 +41,7 @@ def services():
         args=["systemctl"]+(["--user"] if scope=="user" else [])
         result=command(args+["list-unit-files","--type=service","--no-legend","--no-pager"])
         if result["status"]=="OBSERVED":
-            result["candidates"]=[{"unit":line.split()[0],"class":classify(line.split()[0])}
+            result["candidates"]=[{"unit":line.split()[0],"class":classify(line.split()[0]),"unit_file_state":line.split()[1] if len(line.split())>1 else "UNKNOWN"}
                 for line in result["value"].splitlines() if line.split() and line.split()[0].endswith(".service")]
         out[scope]={"units":result,"running":command(args+["list-units","--type=service","--state=running","--no-pager"]),
                     "timers":command(args+["list-timers","--all","--no-pager"])}
