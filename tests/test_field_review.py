@@ -31,13 +31,16 @@ class FieldReviewTests(unittest.TestCase):
             self.assertEqual(rows[str(cache)],"CACHE_CANDIDATE")
             self.assertNotIn(str(other),rows)
             self.assertFalse(result["complete"])
-    @patch("analyzers.conda_discovery.shutil.which",return_value=None)
-    @patch("analyzers.conda_discovery.m.run")
-    def test_conda_absent(self,run,which):
+    @patch("analyzers.conda_discovery.m.run",side_effect=FileNotFoundError(2,"not found","conda"))
+    def test_conda_absent(self,run):
         result=conda.discover()
         self.assertEqual(result["status"],"NOT_AVAILABLE")
         self.assertEqual(result["authorization"],"BLOCKED")
-        run.assert_not_called()
+        run.assert_called_once_with(["conda","info","--json"],True)
+    @patch("analyzers.conda_discovery.m.run",side_effect=PermissionError("denied"))
+    def test_conda_permission_error_not_hidden(self,run):
+        with self.assertRaises(PermissionError):
+            conda.discover()
     @patch("cleanup.cache_cleanup.m.run")
     def test_cache_discovery_not_allowlist(self,run):
         with TemporaryDirectory() as d:
