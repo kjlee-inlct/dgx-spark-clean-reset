@@ -5,3 +5,6 @@ Current source: review wizard; image-only conditional deletion; volume backup/tr
 No DGX access or real Docker recovery evidence yet. Operator first step: bash scripts/preflight.sh; review sensitive reports before sharing.
 Host single-file/cache reclaim implemented with limited operator maintenance attestation; next v0.9.7 settings rollback; remaining Docker complete recovery and writer fencing must remain tracked, not silently marked done. v0.9.7 settings, v0.9.8 integration, v0.9.9 acceptance.
 Do not expand delete scope based on mocked tests or local report alone. No automatic reboot. Commit source/tests/docs and verify CI exact SHA.
+
+## 2026-12-02 field review continuation
+See [FIELD-REVIEW-20261202.md](FIELD-REVIEW-20261202.md) for operator menu 01–18 results, all 40 candidate decisions, and remaining blockers. FEATURE_FREEZE; no version bump or expanded deletion permissions. Verify exact current HEAD and CI; affected field retest and evidence gathering precede B/R/Q/S/V/L. User cleanup NOT_RUN, production NOT_CERTIFIED. No actual deletion without distinct operator approval.

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 MODES=("custom","docker-only","ple-only","keep-models","full")
-PROTECTED=re.compile(r"(^|[/_.:-])(nvidia|dgx|nvcr|containerd|systemd|ssh|networkmanager|docker|dashboard|portainer)([/_.:-]|$)",re.I)
+PROTECTED=re.compile(r"(^|[/_.:-])(nvidia|dgx|nvcr|containerd|systemd|ssh|networkmanager|docker|dashboard|portainer|open[-_]webui)([/_.:-]|$)",re.I)
 DEFAULT={"schema":1,"protected_targets":[]}
 
 def load_config(path=None):

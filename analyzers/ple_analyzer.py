@@ -27,11 +27,16 @@ def parse_maps(text, smaps=False):
                 current["metrics_kib"][key]=int(value.split()[0])
     return entries
 
+def candidate_name(path):
+    """Candidate naming only; avoid matching unrelated words such as sample."""
+    name=Path(path).name.lower()
+    return name.endswith((".ple",".mmap",".safetensors",".gguf")) or bool(
+        re.search(r"(^|[^a-z0-9])ple([^a-z0-9]|$)",name))
+
 def is_candidate(entry):
     """이름 기반 후보는 PLE 확정 증거가 아니다."""
     path=entry["path"].removesuffix(" (deleted)").lower()
-    return bool(entry["inode"] and (path.endswith((".ple",".mmap",".safetensors",".gguf")) or
-                                    "ple" in Path(path).name))
+    return bool(entry["inode"] and candidate_name(path))
 
 def scan(proc=Path("/proc"), target=None, detailed=False):
     """권한 오류, 종료 경쟁, PID namespace 한계를 명시한다."""
@@ -41,7 +46,8 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
         if not stat.S_ISREG(s.st_mode): raise ValueError("regular file required")
         identity=([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)
     result={"matches":[],"fd_matches":[],"errors":[],"pids_seen":0,"scope":"visible PID namespace",
-            "complete":False,"target":str(target) if target else None}
+            "complete":False,"target":str(target) if target else None,
+            "fd_scan":"TARGET_IDENTITY_ONLY" if identity else "NOT_RUN_NO_TARGET"}
     for p in sorted(proc.iterdir(),key=lambda x:x.name):
         if not p.name.isdecimal(): continue
         result["pids_seen"]+=1

@@ -97,8 +97,8 @@ def image_plan(config,mode):
     show(rows)
     if not choices: print("No eligible image candidates"); return
     for i,x in enumerate(choices,1): print(i,x["target"])
-    nums=[int(x) for x in ask("Select image numbers").split()]
-    if len(set(nums))!=len(nums) or any(n<1 or n>len(choices) for n in nums): raise ValueError("invalid selection")
+    nums=[int(x) for x in ask("Select image numbers (space or comma separated)").replace(","," ").split()]
+    if not nums or len(set(nums))!=len(nums) or any(n<1 or n>len(choices) for n in nums): raise ValueError("invalid selection")
     plan=planner.build(mode,[("image",choices[n-1]["target"]) for n in nums],config)
     show(plan); rp.save(ask("New plan path"),plan)
 
@@ -115,14 +115,22 @@ def dispatch(choice,config):
     elif choice=="06": module("backup.volume_drift",ask("Backup directory"),ask("Trial report filename"))
     elif choice=="07": module("recovery.docker_recreate","network",ask("Full network ID"))
     elif choice=="08": m.run(m.DOCKER+["system","df","-v"]); print("Build cache deletion BLOCKED")
-    elif choice=="09": module("analyzers.namespace_analyzer",ask("Absolute file path"))
-    elif choice=="10": module("analyzers.storage_discovery")
+    elif choice=="09":
+        print("Visible namespace only; permission/race errors do not establish global quiescence.")
+        module("analyzers.namespace_analyzer",ask("Absolute file path"))
+    elif choice=="10":
+        print("Default roots only. For additional known roots: python3 -m analyzers.storage_discovery --root ABSOLUTE_PATH")
+        module("analyzers.storage_discovery")
     elif choice=="11": module("cleanup.cache_cleanup")
-    elif choice=="12": module("analyzers.conda_discovery"); print("Conda deletion BLOCKED; venv quarantine uses separate CLI")
+    elif choice=="12":
+        print("Conda deletion BLOCKED; Python/venv not assessed. See python3 -m cleanup.host_cleanup --help")
+        module("analyzers.conda_discovery")
     elif choice=="13": m.run([sys.executable,str(m.ROOT/"analyze.py"),"services"])
     elif choice in ("16","17","18"):
         mode={"16":"ple-only","17":"keep-models","18":"full"}[choice]
-        print(mode,*MODES[mode]); show(review(config))
+        print(mode,*MODES[mode])
+        print("Review only. Limited host CLI help: python3 -m cleanup.file_reclaim --help; python3 -m cleanup.cache_purge --help")
+        show(review(config))
     elif choice=="B":
         kind=ask("data, model or settings")
         path=ask("Backup directory")

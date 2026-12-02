@@ -4,13 +4,17 @@ import json
 import os
 from pathlib import Path
 import sys
+import shutil
 import manager as m
 import reset_plan as rp
 
 def discover():
+    if shutil.which("conda") is None:
+        return {"status":"NOT_AVAILABLE","environments":[],"authorization":"BLOCKED",
+                "note":"Conda executable not found on PATH; Python/venv not assessed. No environment changes."}
     data=json.loads(m.run(["conda","info","--json"],True).stdout)
     base=data.get("root_prefix"); active=data.get("active_prefix")
-    return {"environments":[{"path":p,"status":"PROTECTED" if p in (base,active) else "REVIEW_REQUIRED",
+    return {"status":"OBSERVED","environments":[{"path":p,"status":"PROTECTED" if p in (base,active) else "REVIEW_REQUIRED",
             "metadata_present":(Path(p)/"conda-meta/history").is_file()} for p in data.get("envs",[])],
             "authorization":"BLOCKED","note":"No environment changes."}
 
