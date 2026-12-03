@@ -139,3 +139,8 @@ No new privileged observation, cleanup, container stop, Docker restart, deletion
 - FUNC-007 / E-02: 3b79916e88c78e52b5f4211eaea2323fe94bfb86 records independent PID/mount namespace and NSpid reads, lifetime checks, per-PID coverage and unknown external scope. Mountinfo/backing-path and exact cross-snapshot ownership correlation remain open (E-03).
 - UX-002 / FUNC-005: 41ba915530e426b0e5a86324031c084342eeb08c adds total/shown/omitted counts and all-target status totals. Per-path matches may repeat hardlink observations; shared errors must not be summed as independent events. Fresh blockers preview and other mode summaries still require audit.
 - Regression fixtures de4780a623c1412f868c054982d8f2488c70aa7d cover unlinked FD using a temporary file, partial namespaces and 61-target preview. CI pending at this record; field NOT_RUN. All evidence gates remain open; authorization BLOCKED, complete false, no apply scope change.
+
+### WP1-05 mount correlation increment
+
+- Prior HEAD b3f061445bedae50a856cb2f10481ee63a8f5290 push CI 47063570525 SUCCESS.
+- FUNC-003/006/007/018/022: 87a01b1b34ee6e5c645e5856dff7ae0eb6f00a28 adds FD mount ID and stable PID attribution; 1576007758aa896c3230b6192177999a61086166 adds mountinfo parser and lifetime-checked namespace-local correlation; 289dfcb6436421a563cb809fc5648fd1987c9055 adds parser, mismatched device and namespace drift fixtures. Mount source is not proof of host backing path. Cached mount tables and separately sampled FD data cannot establish atomic mount identity, mount ID reuse or host/container ownership. E-03 remains PARTIAL, field NOT_RUN; authorization BLOCKED. No version or destructive scope change.
