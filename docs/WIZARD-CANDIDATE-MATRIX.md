@@ -49,3 +49,73 @@ IDs retained, all are Wizard requirements. SOURCE means implemented in source, f
 
 ## Targeted field evidence integration
 Menu 14/15 `evidence` reopens a selected Intent, refreshes Docker/host identity, binds explicitly chosen file observations to exact current device/inode/size/mtime, and records ordinary and optional privileged results, checks and prior intent digest. Menu 09 independently observes lsof, including nonzero return, warnings and FD access flags. Menu 13 offers selected service property review (MainPID, ControlGroup, startup state and unit paths; no environments/commands). Tree reports record per-filesystem free/available bytes; no physical reclaim claim. These changes address collection for remaining FUNC-003/014/018/019/020/022 without expanding execution. FUNC-001 actual discard contract remains separate; FUNC-002/004 need real artifacts and provenance. Do not treat absence as authorization. Real DGX retest still NOT_RUN.
+
+## 2026-12-03 final classification and test acceptance contract
+
+Classification is separate from the existing implementation/evidence status above. The source-status column is retained as historical implementation state. Review class meanings: CONFIRMED_DEFECT = reproduced mismatch/bug; PARTIAL_DEFECT = requirement partly met; EVIDENCE_GAP = proof/coverage missing, not necessarily a code bug; DEFERRED = intentionally postponed; INTENTIONAL_SAFETY = fail-closed behavior that must remain. A row can be SOURCE and still have EVIDENCE_GAP.
+
+| ID | Final review class | Fixed acceptance test (must pass unless explicitly marked evidence-only) |
+|---|---|---|
+| UX-001 | PARTIAL_DEFECT | Exercise menu input as \`1\` and \`01\`; both must dispatch to the same intended menu exactly once. Invalid numeric input must retry without dispatching another action. |
+| UX-002 | PARTIAL_DEFECT | For menus 01/09/10/13/14/16–18, compare summary counts with parsed JSON counts; truncated summaries must state shown/total and omitted count. Full JSON remains opt-in. Sensitive fields must not be added to summaries. |
+| UX-003 | PARTIAL_DEFECT | Create two reports concurrently with same timestamp granularity; filenames must be exclusive/non-overwriting. Recompute SHA256 sidecar from exact saved bytes; mismatch must refuse reuse. Failed save must not claim success. |
+| UX-004 | INTENTIONAL_SAFETY | Present two resources with similar names but different IDs; selection must bind the exact full immutable ID and display enough identity to distinguish them. Ambiguous/unknown ID must block. |
+| UX-005 | DEFERRED | For an image with multiple tags, display every tag plus immutable image digest; missing tag metadata must be explicitly shown as unavailable, never guessed. |
+| UX-006 | PARTIAL_DEFECT | Invalid menu, choice, index and path inputs must re-prompt at the same selector; blank must cancel where advertised. Assert no Docker/host command or intent mutation occurred during invalid input. |
+| UX-007 | PARTIAL_DEFECT | List selectable backup directories and inspect actual manifest/files. Missing, empty, incomplete or wrong-root backup must remain blocked. Selection must not be treated as verification. |
+| UX-008 | INTENTIONAL_SAFETY | Test missing backup, protected dependency, stale intent and unsupported mode; each must return a stable blocker code/reason. Recovery and discard intents remain distinct and non-executable unless separately accepted. |
+| UX-009 | EVIDENCE_GAP | Wrong path, missing manifest, altered checksum, incomplete file set and mismatched target must all fail closed. Positive path requires independently verified backup contents and a restore/trial result, not mere directory existence. |
+| UX-010 | PARTIAL_DEFECT | Force a child command failure that emits BLOCKED; parent must show one concise blocker with child exit/status details, not duplicate contradictory messages. |
+| UX-011 | INTENTIONAL_SAFETY | Test default and attached networks separately; both remain protected, with distinct blocker reasons and exact network IDs. No network deletion route is introduced. |
+| UX-012 | PARTIAL_DEFECT | Fixture a default network and an attached network; report distinct blocker codes/reasons and preserve both. Regression must fail if reasons collapse into one generic message. |
+| UX-013 | PARTIAL_DEFECT | Discover PLE paths from a saved storage report; selected exact paths must be displayed and bound to the current intent. Missing/stale paths must block; no automatic recursive root selection. |
+| UX-014 | PARTIAL_DEFECT | Select 1, 2 and 61 explicit files including paths across roots; parser must preserve exact selections and report per-file identity. Duplicate paths may be deduplicated only with explicit identity evidence. No selection itself grants deletion. |
+| UX-015 | EVIDENCE_GAP | Run ordinary and explicitly opted-in privileged read-only observation. Record effective UID, PID namespace scope, enumerated/seen/read counts, per-target permission/race errors and complete flag. Privileged mode must never launch automatically. |
+| UX-016 | CONFIRMED_DEFECT | Report selector currently advertises comma/space-separated selection but rejected \`1, 2\` and \`1,2\`. Decide cardinality explicitly: if multi-select, both forms must select the same two reports; if single-select only, change prompt/error to singular and reject the comma form clearly. Test single, comma, whitespace, out-of-range, duplicate, blank and retry. Do not regress menu 09's multi-file selection. |
+| UX-017 | PARTIAL_DEFECT | Menus 16–18 must produce a local report with inventory, mode counts, blockers, authorization and execution_plan state. Any BLOCKED prerequisite must keep execution_plan false; report summary and JSON must agree. |
+| FUNC-001 | EVIDENCE_GAP | Build separate recovery and discard intent fixtures. Recovery must require supported backup/restore evidence; discard must require a distinct reviewed disposal policy and approval. Neither intent may be executable through an undocumented path. |
+| FUNC-002 | EVIDENCE_GAP | For protected, unknown, vendor-tagged, inherited and conflicting AI/model resources, show exact protection rule/source/dependency. Unknown/conflicting provenance must remain protected or BLOCKED; no name-regex override may silently weaken policy. |
+| FUNC-003 | EVIDENCE_GAP | For every selected file identity, collect all supported host/container PID and mount namespace observations. Any inaccessible/unobserved scope, permission error, race or missing collector must leave global Writer status UNKNOWN/BLOCKED. Zero matches in a partial scope must never mean no Writer. |
+| FUNC-004 | EVIDENCE_GAP | Independently verify official settings/data/model backup artifacts, manual backup checksums, target identity and restore/trial outcome. Corrupt, incomplete or wrong-target backup must fail. Hash match alone is not restore proof. |
+| FUNC-005 | PARTIAL_DEFECT | Synthetic PID sets with readable, permission-denied, vanished and malformed proc entries must produce exact counters whose sum reconciles to enumerated candidates. Complete must remain false when any required scope is unreadable. |
+| FUNC-006 | EVIDENCE_GAP | Inject PID exit/reuse, FD close, ENOENT/ESRCH, permission denial and changing file identity during scan. Preserve each error category and before/after identity; race must not be silently ignored or counted as clean absence. |
+| FUNC-007 | INTENTIONAL_SAFETY | Unit test 100% coverage of the visible namespace while another namespace is intentionally excluded; result must still say visible-scope-only and global certification false. |
+| FUNC-008 | PARTIAL_DEFECT | Discover extensionless HuggingFace SHA blobs only under validated HF structure; reject arbitrary extensionless files outside it. Verify candidate metadata and keep discovery separate from deletion eligibility. |
+| FUNC-009 | PARTIAL_DEFECT | Bind and Workspace root fixtures must retain exact source, destination, read/write mode and container dependency. Unknown source or unresolved mount must be marked unresolved and block affected cleanup. |
+| FUNC-010 | PARTIAL_DEFECT | Absent optional root must be reported NOT_PRESENT, not traversed and not treated as scan success for a required root. Permission/error and absent-root statuses must remain distinct. |
+| FUNC-011 | PARTIAL_DEFECT | PLE classifier fixtures must distinguish token boundaries and suffix variants; unrelated substring matches must not be classified as PLE. Preserve unknown classification. |
+| FUNC-012 | PARTIAL_DEFECT | Known vLLM compile-cache fixtures must be classified to the correct cache class; similarly named unrelated paths must not match. Classification alone must not add an allowlist. |
+| FUNC-013 | INTENTIONAL_SAFETY | HF cache discovery may report paths, allocation and links, but must never enter deletion allowlist. Assert planner and engine reject HF cache purge even if selected. |
+| FUNC-014 | EVIDENCE_GAP | Fixtures with hardlinks across roots, symlinks, bind mounts, Git files and snapshots must report same-file identity and exclusive allocation correctly. Claimed reclaim bytes must be bounded by independently measured filesystem free-space delta; estimates are not guarantees. |
+| FUNC-015 | PARTIAL_DEFECT | Conda absent from PATH must report NOT_AVAILABLE; permission failure, timeout and malformed output must report distinct errors. No failure mode may be interpreted as empty/unused environment. |
+| FUNC-016 | PARTIAL_DEFECT | Inspect bounded Python/venv candidates from configured roots. Report search roots and coverage; do not claim exhaustive host environment certification. Unknown or active environments remain protected. |
+| FUNC-017 | EVIDENCE_GAP | Fixture enabled, disabled, static, masked, unknown and vendor services. Preserve exact unit identity/state and classify unknown as protected/review-required, never disposable by default. |
+| FUNC-018 | EVIDENCE_GAP | Correlate PID, start time, cgroup, exact container ID, systemd unit MainPID/ControlGroup, restart policy and startup path. Ambiguous or partial correlation must remain UNKNOWN; no process-name-only ownership proof. |
+| FUNC-019 | INTENTIONAL_SAFETY | Unified review may order Docker/storage/cache intent, but must not create a unified destructive apply route. Assert no apply command is reachable from review-only intent. |
+| FUNC-020 | PARTIAL_DEFECT | Mutate daemon identity, target ID, policy digest and metadata between plan and execution. Every drift must be detected and block; fresh review cannot authorize stale intent. Existing image-only execution contract remains unchanged. |
+| FUNC-021 | INTENTIONAL_SAFETY | Review accepts multiple exact selected resources, but executor remains limited to already-supported image-only scope. Assert container, volume, network and model deletion are rejected. |
+| FUNC-022 | EVIDENCE_GAP | Bind fresh ordinary/optional privileged evidence to exact current intent digest and file device/inode/size/mtime. Any drift, missing field, stale report or incomplete scope blocks; evidence is never reusable execution authority. |
+| FUNC-023 | INTENTIONAL_SAFETY | Keep-models review must enumerate model roots, Docker mounts, restart policy and dependent resources. Any unresolved provenance/Writer/backup dependency keeps authorization BLOCKED and execution_plan false. |
+
+### Fixed evidence gates for v0.9.7 source-only remediation
+
+- E-01 Writer: per-file identity linked to FD/maps/lsof and all supported process scopes; partial collection remains UNKNOWN.
+- E-02 PID namespace: explicitly list observed and unobserved namespaces; no global claim from visible namespace.
+- E-03 Mount namespace: record namespace and mountinfo/backing path relationship for each relevant process/container.
+- E-04 Deleted open files: detect deleted-but-open FD where permitted; unreadable FD is UNKNOWN.
+- E-05 Race: PID start time and before/after process set plus file identity; preserve race errors.
+- E-06 Cache identity: compare Device/Inode/size/mtime and link relationships across both HF roots; do not infer equality from same basename.
+- E-07 Docker dependency: exact container/image/volume/network/mount IDs, state, restart policy and protected dependants.
+- E-08 Model provenance: connect snapshots, blobs, recipe view and model metadata with explicit source evidence.
+- E-09 Backup/restore: verify backup artifacts and perform isolated restore/trial without modifying production state.
+- E-10 Physical reclaim: measure per-filesystem free/available bytes before and after a separately authorized test; no estimate-as-guarantee.
+
+### Evidence snapshot for this matrix
+
+Menu 09 ordinary report: 61 targets, effective UID 1001, visible PID namespace, permission errors 547–549 in displayed examples, typical maps 379/442 and FD 91/442, zero maps/FD matches, lsof NOT_OBSERVED, complete false, authorization BLOCKED. Privileged report: 61 targets, effective UID 0, permission errors absent in displayed examples, reads near 459/459 and 458/459, zero matches, lsof NOT_OBSERVED, complete false, authorization BLOCKED; Race persisted (including 31 for target suffix 610a8500... and 3 for a494e019...). The terminal displayed only the first 20 target summaries; full 61-target comparison is not claimed.
+
+The 61 selected entries were 28 Host OrcaRouter cache files (indices 161–188), 2 Workspace RadixArk files (189–190), 30 Workspace OrcaRouter cache files (193–222), and one BF16 MTP recipe-view file (223). This corrects the earlier inaccurate grouping; no complete Host-vs-Workspace OrcaRouter identity comparison is established.
+
+Menu 17: inventory 6, Docker review 24, modes 5, host cleanup 8; Docker statuses BLOCKED 7, PROTECTED 11, IN_USE 4, BACKUP_REQUIRED 2; NOT_CERTIFIED, authorization BLOCKED, execution_plan false. Menu 18 reports the same counts and remains NOT_CERTIFIED/BLOCKED. Keep-models and Full Reset remain review-only.
+
+No new privileged observation, cleanup, container stop, Docker restart, deletion, cache purge, or apply is authorized by this matrix. All raw local reports remain outside Git.
