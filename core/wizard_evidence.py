@@ -121,13 +121,16 @@ def choose(rows,label,format_row,optional=False,single=False):
     if not rows: print("No candidates"); return []
     for i,row in enumerate(rows,1): print(i,format_row(row))
     while True:
-        value=input(label+" (space/comma separated, blank cancels): ").strip()
+        hint="one listed number, blank cancels" if single else "space/comma separated, blank cancels"
+        value=input(label+" ("+hint+"): ").strip()
         if not value: return []
         try:
+            if single and not value.isdecimal(): raise ValueError("select one")
             indexes=selections(value,len(rows))
             if single and len(indexes)!=1: raise ValueError("select one")
             return [rows[i] for i in indexes]
-        except ValueError: print("Invalid selection; enter listed numbers.")
+        except ValueError:
+            print("Invalid selection; enter exactly one listed number." if single else "Invalid selection; enter listed numbers.")
 
 def root_choices(home,docker):
     """Offer known roots and model-looking bind sources; no automatic mount traversal."""
