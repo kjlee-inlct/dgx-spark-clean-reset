@@ -10,6 +10,23 @@ class WizardEvidenceTests(unittest.TestCase):
     def test_selection_retry(self):
         with patch("builtins.input",side_effect=["9","1,2"]):
             self.assertEqual(ev.choose(["a","b"],"select",str),["a","b"])
+    def test_single_selection_contract(self):
+        with patch("builtins.input",side_effect=["1,2","1, 2","1 2","1,1","1,","9","2"]) as ask, patch("builtins.print") as output:
+            self.assertEqual(ev.choose(["a","b"],"Select report",str,single=True),["b"])
+        self.assertEqual(ask.call_count,7)
+        self.assertTrue(all("one listed number" in c.args[0] for c in ask.call_args_list))
+        self.assertEqual(sum("exactly one listed number" in str(c.args) for c in output.call_args_list),6)
+
+    def test_single_cancel_and_multi_selection(self):
+        with patch("builtins.input",return_value=""):
+            self.assertEqual(ev.choose(["a"],"Select report",str,single=True),[])
+        rows=list(range(61))
+        for value in ("1,2","1, 2","1 2"):
+            with self.subTest(value=value), patch("builtins.input",return_value=value):
+                self.assertEqual(ev.choose(rows,"Select files",str),[0,1])
+        with patch("builtins.input",return_value=",".join(map(str,range(1,62)))):
+            self.assertEqual(ev.choose(rows,"Select files",str),rows)
+
     def test_report_exclusive(self):
         with TemporaryDirectory() as d,patch("core.wizard_evidence.m.ROOT",Path(d)):
             a=ev.save_report("test",{"a":1}); b=ev.save_report("test",{"a":2})
