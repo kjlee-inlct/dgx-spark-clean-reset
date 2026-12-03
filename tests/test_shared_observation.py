@@ -106,4 +106,37 @@ class SharedObservationTests(unittest.TestCase):
         self.assertEqual(result["all_target_coverage"]["complete"],0)
         self.assertEqual(result["authorization"],"BLOCKED")
 
+    def test_fd_mount_id_parser(self):
+        self.assertEqual(ple.fd_mount_id("flags: 0100000\nmnt_id: 42\n"),42)
+        self.assertIsNone(ple.fd_mount_id("flags: 0100000\n"))
+        for raw in ("mnt_id: x","mnt_id: 0","mnt_id: 1\nmnt_id: 2"):
+            with self.assertRaises(ValueError): ple.fd_mount_id(raw)
+
+    def test_mountinfo_scope_and_device_correlation(self):
+        with TemporaryDirectory() as d:
+            root=Path(d); p=root/"1"; (p/"ns").mkdir(parents=True)
+            (p/"stat").write_text("1 (fixture) S "+"0 "*18+"42 0\n")
+            (p/"ns/mnt").symlink_to("mnt:[100]")
+            (p/"mountinfo").write_text(r"7 1 8:1 /sub /path\040with\040space rw - ext4 /dev/test rw"+"\n")
+            scope={"processes":[{"pid":1,"status":"OBSERVED","start_before":42,"mount_ns":"mnt:[100]"}]}
+            fd={"pid":1,"pid_start_time":42,"mount_id":7,"mount_id_status":"OBSERVED","device":[8,1]}
+            mapping={"fd_matches":[fd.copy(),{**fd,"device":[8,2]},{**fd,"pid_start_time":41}]}
+            ns.correlate_fd_mounts(mapping,scope,root)
+            first,second,third=mapping["fd_matches"]
+            self.assertEqual(first["mount_correlation"]["status"],"NAMESPACE_MOUNT_MATCH_OBSERVED")
+            self.assertEqual(first["mount_correlation"]["mount"]["mount_point"],"/path with space")
+            self.assertEqual(first["mount_correlation"]["host_backing_path"],"UNVERIFIED")
+            self.assertEqual(second["mount_correlation"]["status"],"UNVERIFIED")
+            self.assertEqual(third["mount_correlation"]["status"],"UNVERIFIED")
+            (p/"ns/mnt").unlink()
+            (p/"ns/mnt").symlink_to("mnt:[200]")
+            ns.correlate_fd_mounts(mapping,scope,root)
+            self.assertEqual(first["mount_correlation"]["status"],"UNVERIFIED")
+            self.assertEqual(first["mount_correlation"]["error"]["kind"],"RACE_POSSIBLE")
+
+    def test_invalid_mountinfo(self):
+        line="7 1 8:1 / / rw - ext4 /dev/test rw"
+        for raw in ("broken",line+"\n"+line):
+            with self.assertRaises(ValueError): ns.parse_mountinfo(raw)
+
 if __name__=="__main__": unittest.main()
