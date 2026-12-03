@@ -10,19 +10,44 @@ import subprocess
 import stat
 import manager as m
 import reset_plan as rp
-from analyzers.ple_analyzer import scan,scan_error,scan_many,file_identity
+from analyzers.ple_analyzer import scan,scan_error,scan_many,file_identity,pid_start_time
 
 def namespaces(proc=Path("/proc")):
-    rows=[]; errors=[]
+    rows=[]; errors=[]; seen=0
     for p in proc.iterdir():
         if not p.name.isdecimal(): continue
-        try:
-            rows.append({"pid":int(p.name),"pid_ns":os.readlink(p/"ns/pid"),
-                         "mount_ns":os.readlink(p/"ns/mnt")})
-        except OSError as e: errors.append(scan_error(p.name,"namespace",e))
+        seen+=1
+        row={"pid":int(p.name),"start_before":None,"start_after":None,
+             "pid_ns":None,"mount_ns":None,"nspid":None}
+        first_error=len(errors)
+        for field,reader in (
+            ("start_before",lambda:pid_start_time(p)),
+            ("pid_ns",lambda:os.readlink(p/"ns/pid")),
+            ("mount_ns",lambda:os.readlink(p/"ns/mnt")),
+            ("nspid",lambda:read_nspid(p)),
+            ("start_after",lambda:pid_start_time(p))):
+            try: row[field]=reader()
+            except (OSError,ValueError) as exc: errors.append(scan_error(p.name,field,exc))
+        row["stable"]=row["start_before"] is not None and row["start_before"]==row["start_after"]
+        if row["start_before"] is not None and row["start_after"] is not None and not row["stable"]:
+            import errno
+            errors.append(scan_error(p.name,"namespace PID identity",OSError(errno.ESRCH,"PID changed")))
+        row["status"]="OBSERVED" if row["stable"] and len(errors)==first_error else "PARTIAL"
+        rows.append(row)
     return {"processes":rows,"errors":errors,"complete":False,
-            "pids_seen":len(rows)+len(errors),"pids_read":len(rows),
+            "pids_seen":seen,"pids_read":sum(r["status"]=="OBSERVED" for r in rows),
+            "observed_pid_namespaces":sorted({r["pid_ns"] for r in rows if r["status"]=="OBSERVED"}),
+            "observed_mount_namespaces":sorted({r["mount_ns"] for r in rows if r["status"]=="OBSERVED"}),
+            "unobserved_scope":"UNKNOWN_OUTSIDE_VISIBLE_PID_NAMESPACE",
             "error_counts":dict(Counter(e["kind"] for e in errors))}
+
+def read_nspid(p):
+    for line in (p/"status").read_text().splitlines():
+        if line.startswith("NSpid:"):
+            values=[int(v) for v in line.split()[1:]]
+            if values and all(v>0 for v in values): return values
+            raise ValueError("invalid NSpid")
+    raise ValueError("NSpid unavailable")
 
 def docker_pids():
     out=[]
