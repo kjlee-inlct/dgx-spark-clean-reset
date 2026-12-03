@@ -101,6 +101,24 @@ def summarize(data):
         out["service_counts"]={scope:dict(Counter(r.get("class","UNKNOWN") for r in group.get("units",{}).get("candidates",[]))) for scope,group in data["services"].items()}
     if all(k in data for k in ("data","model","settings","manual")):
         out["backup_status"]={k:(v.get("status","MANIFEST_OBSERVED") if isinstance(v,dict) else "DIGEST_OBSERVED") for k,v in ((k,data[k]) for k in ("data","model","settings","manual"))}
+    # Every bounded preview declares its omissions; aggregate the entire selection.
+    for source,key in (("targets","target_summary"),("roots","root_summary"),
+                       ("candidates","candidate_summary"),("target_reviews","target_reviews"),
+                       ("blockers","blockers")):
+        if isinstance(data.get(source),list) and isinstance(out.get(key),list):
+            total=len(data[source]); shown=len(out[key])
+            out[key+"_coverage"]={"total":total,"shown":shown,"omitted":total-shown}
+    if isinstance(data.get("targets"),list):
+        evidence=[r["evidence"] for r in data["targets"] if isinstance(r.get("evidence"),dict)]
+        if evidence:
+            out["all_target_status_counts"]=dict(Counter(e.get("status","UNVERIFIED") for e in evidence))
+            out["all_target_coverage"]={"total":len(data["targets"]),"evidence_rows":len(evidence),
+                "complete":sum(e.get("complete") is True for e in evidence)}
+            out["target_match_counts"]={"maps":sum(len(e.get("mapping",{}).get("matches",[])) for e in evidence),
+                "fd":sum(len(e.get("mapping",{}).get("fd_matches",[])) for e in evidence),
+                "note":"Per-path counts; hardlinks may repeat the same observation."}
+    if isinstance(data.get("shared_scan"),dict):
+        out["shared_scan"]=data["shared_scan"]
     return out
 
 def error_record(exc):
