@@ -372,6 +372,13 @@ def process_links(cgroup,containers,units,pid):
                             "ownership":"UNVERIFIED"})
     return matches
 
+def process_identity(p):
+    """Read independent lifetime and namespace fields without claiming atomicity."""
+    return {"start_time":safe_call(ns.pid_start_time,p),
+            "pid_namespace":safe_call(os.readlink,p/"ns/pid"),
+            "mount_namespace":safe_call(os.readlink,p/"ns/mnt")}
+
+
 def runtime_report(config):
     services=sa.services()
     docker=safe_call(inventory.collect_docker,config)
@@ -381,12 +388,23 @@ def runtime_report(config):
     for p in Path("/proc").iterdir():
         if not p.name.isdecimal(): continue
         try:
+            before=process_identity(p)
             name=(p/"comm").read_text().strip()
             cgroup=sa.read(p/"cgroup")
             links=process_links(cgroup.get("value",""),containers,units,int(p.name))
+            after=process_identity(p)
+            stable=(before==after and before["start_time"] is not None
+                    and all(isinstance(before[k],str) and before[k] for k in ("pid_namespace","mount_namespace"))
+                    and not isinstance(before["start_time"],dict))
             if cgroup.get("status")!="OBSERVED": process_errors.append({"pid":p.name,"source":"cgroup",**cgroup})
+            if not stable:
+                process_errors.append({"pid":p.name,"source":"process_identity","status":"UNVERIFIED"})
             if links or re.search(r"vllm|ollama|orcarouter|blazux|python|uvicorn",name,re.I):
-                ai.append({"pid":int(p.name),"comm":name,"cgroup":cgroup,"links":links})
+                ai.append({"pid":int(p.name),"comm":name,"cgroup":cgroup,"links":links,
+                           "identity_before":before,"identity_after":after,
+                           "identity_status":"OBSERVED_STABLE" if stable else "UNVERIFIED",
+                           "ownership":"UNVERIFIED",
+                           "container_candidate_count":sum(x["kind"]=="container" for x in links)})
         except OSError as exc: process_errors.append({"pid":p.name,**error_record(exc)})
     startup=[]
     home=Path.home()
