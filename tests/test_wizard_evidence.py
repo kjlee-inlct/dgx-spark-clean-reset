@@ -121,4 +121,24 @@ class WizardEvidenceTests(unittest.TestCase):
         self.assertEqual(row["pid_namespace"],"pid:[1]")
         self.assertEqual(row["mount_namespace"]["status"],"UNVERIFIED")
 
+    def test_runtime_container_recheck(self):
+        cid="a"*64
+        docker={"daemon":"d","status":"OBSERVED","resources":[{"kind":"container","target":cid,"pid":42,"running":True,"restarting":False}]}
+        candidates=[{"links":[{"kind":"container","target":cid}]}]
+        for state,expected in (({"Pid":42,"Running":True,"Restarting":False},"SNAPSHOT_MATCH_OBSERVED"),
+                               ({"Pid":43,"Running":True,"Restarting":False},"DRIFT"),
+                               ({"Pid":0,"Running":False,"Restarting":False},"DRIFT"),
+                               ({},"UNVERIFIED")):
+            with self.subTest(state=state), patch.object(ev.rp,"daemon_identity",return_value="d"), patch.object(ev.inventory,"details",return_value={"Id":cid,"State":state}):
+                row=ev.recheck_runtime_containers(docker,candidates)
+                self.assertEqual(row["containers"][cid]["status"],expected)
+                self.assertEqual(row["containers"][cid]["ownership"],"UNVERIFIED")
+        with patch.object(ev.rp,"daemon_identity",side_effect=["d","other"]), patch.object(ev.inventory,"details",return_value={"Id":cid,"State":{"Pid":42,"Running":True,"Restarting":False}}):
+            row=ev.recheck_runtime_containers(docker,candidates)
+            self.assertEqual(row["status"],"UNVERIFIED")
+            self.assertEqual(row["containers"][cid]["status"],"UNVERIFIED")
+        with patch.object(ev.rp,"daemon_identity",return_value="other"), patch.object(ev.inventory,"details") as inspect:
+            self.assertEqual(ev.recheck_runtime_containers(docker,candidates)["status"],"UNVERIFIED")
+            inspect.assert_not_called()
+
 if __name__=="__main__": unittest.main()
