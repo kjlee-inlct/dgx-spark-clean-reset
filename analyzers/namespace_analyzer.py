@@ -10,7 +10,7 @@ import subprocess
 import stat
 import manager as m
 import reset_plan as rp
-from analyzers.ple_analyzer import scan,scan_error
+from analyzers.ple_analyzer import scan,scan_error,scan_many,file_identity
 
 def namespaces(proc=Path("/proc")):
     rows=[]; errors=[]
@@ -73,6 +73,50 @@ def observe(target):
             "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),"effective_uid":os.geteuid(),
             "mapping":evidence,"lsof":lsof,"containers":containers,"complete":False,
             "authorization":"BLOCKED","note":"Visible PID namespace only; no proof of global quiescence."}
+
+
+def observe_many(targets):
+    """Read-only batch observation with isolated target failures and shared scope."""
+    started=datetime.datetime.now(datetime.timezone.utc).isoformat()
+    valid=[]; invalid={}
+    for raw in targets:
+        p=Path(raw)
+        try:
+            if not p.is_absolute() or p.resolve()!=p:
+                raise ValueError("canonical absolute file required")
+            valid.append(str(p))
+        except (OSError,ValueError,RuntimeError) as exc:
+            invalid[str(raw)]={"status":"UNVERIFIED","error":str(exc)}
+    batch=scan_many(valid)
+    ns=namespaces() if batch["targets"] else {"complete":False,"errors":[]}
+    try: containers={"status":"OBSERVED","value":docker_pids()} if batch["targets"] else {"status":"NOT_RUN"}
+    except Exception as exc: containers={"status":"UNVERIFIED","error":str(exc)}
+    results={}
+    for name,row in batch["targets"].items():
+        lsof=lsof_observation(name)
+        mapping=row["mapping"]
+        status="IN_USE_OBSERVED" if mapping["matches"] or mapping["fd_matches"] or lsof.get("pids") else "NOT_OBSERVED"
+        after=None
+        try: after=file_identity(name)
+        except (OSError,ValueError) as exc: row["identity_error"]=scan_error("target","identity final",exc)
+        if row["identity_status"]!="MATCHED" or after!=row["identity"]:
+            status="TARGET_DRIFT"
+        results[name]={"status":status,"target":name,"identity":row["identity"],
+                       "identity_after_scan":row["identity_after"],"identity_after":after,
+                       "identity_error":row["identity_error"],"namespaces":ns,
+                       "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                       "effective_uid":os.geteuid(),"mapping":mapping,"lsof":lsof,
+                       "containers":containers,"complete":False,"authorization":"BLOCKED",
+                       "note":"Shared visible PID scan; independent LSOF and namespace snapshots are not atomic."}
+    for name,error in batch["invalid"].items():
+        invalid[name]={"status":"UNVERIFIED","error":error}
+    for name,row in invalid.items():
+        results[name]={**row,"complete":False,"authorization":"BLOCKED"}
+    return {"targets":[{"path":str(raw),"evidence":results[str(raw)]} for raw in targets],
+            "shared_scan":batch["shared_scan"],"started_at":started,
+            "finished_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "effective_uid":os.geteuid(),"scope":"visible PID namespace",
+            "complete":False,"authorization":"BLOCKED"}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument("target"); p.add_argument("--output")
