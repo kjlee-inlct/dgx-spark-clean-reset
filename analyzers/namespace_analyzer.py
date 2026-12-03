@@ -1,5 +1,6 @@
 """관측 가능한 PID/mount namespace, 파일 매핑 및 Docker PID 연결 조사."""
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -14,8 +15,7 @@ from analyzers.ple_analyzer import scan,scan_error,scan_many,file_identity,pid_s
 
 def namespaces(proc=Path("/proc")):
     rows=[]; errors=[]; seen=0
-    for p in proc.iterdir():
-        if not p.name.isdecimal(): continue
+    for p in sorted((p for p in proc.iterdir() if p.name.isdecimal()),key=lambda p:int(p.name)):
         seen+=1
         row={"pid":int(p.name),"start_before":None,"start_after":None,
              "pid_ns":None,"mount_ns":None,"nspid":None}
@@ -30,7 +30,6 @@ def namespaces(proc=Path("/proc")):
             except (OSError,ValueError) as exc: errors.append(scan_error(p.name,field,exc))
         row["stable"]=row["start_before"] is not None and row["start_before"]==row["start_after"]
         if row["start_before"] is not None and row["start_after"] is not None and not row["stable"]:
-            import errno
             errors.append(scan_error(p.name,"namespace PID identity",OSError(errno.ESRCH,"PID changed")))
         row["status"]="OBSERVED" if row["stable"] and len(errors)==first_error else "PARTIAL"
         rows.append(row)
