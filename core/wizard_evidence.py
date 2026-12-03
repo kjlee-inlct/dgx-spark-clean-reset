@@ -409,6 +409,43 @@ def recheck_runtime_containers(docker, candidates):
             "containers":results,"note":"Separate snapshots; same-PID restart and transient drift not excluded."}
 
 
+def service_candidate_evidence(cgroup, pid, unit, details):
+    """Compare exact unit identity, MainPID and cgroup path boundary."""
+    props=details.get("properties",{})
+    bases=[]
+    if details.get("status")!="OBSERVED" or props.get("Id")!=unit:
+        return {"status":"UNVERIFIED","observed_bases":bases,"ownership":"UNVERIFIED"}
+    main=props.get("MainPID")
+    if type(pid) is int and pid>0 and main==str(pid):
+        bases.append("MAIN_PID")
+    group=props.get("ControlGroup","")
+    if isinstance(group,str) and group.startswith("/") and group!="/" and not group.endswith("/"):
+        for line in cgroup.splitlines():
+            fields=line.split(":",2)
+            if len(fields)!=3 or not fields[0].isdecimal() or not fields[2].startswith("/"):
+                continue
+            if (fields[0]=="0" and not fields[1]) or (fields[0]!="0" and "name=systemd" in fields[1].split(",")):
+                if fields[2]==group or fields[2].startswith(group+"/"):
+                    bases.append("CONTROL_GROUP")
+                    break
+    return {"status":"CANDIDATE_OBSERVED" if bases else "UNVERIFIED","observed_bases":bases,
+            "ownership":"UNVERIFIED"}
+
+
+def recheck_runtime_services(candidates):
+    """Inspect only distinct linked units; preserve system/user scope."""
+    cache={}
+    for row in candidates:
+        for link in row["links"]:
+            if link["kind"]!="service": continue
+            key=(link["unit"],link["scope"])
+            if key not in cache: cache[key]=safe_call(sa.unit_details,*key)
+            link["service_evidence"]=service_candidate_evidence(
+                row["cgroup"].get("value",""),row["pid"],key[0],cache[key])
+    return {"units_observed":len(cache),"complete":False,"ownership":"UNVERIFIED",
+            "note":"Service properties sampled after process observation; not atomic."}
+
+
 def runtime_report(config):
     services=sa.services()
     docker=safe_call(inventory.collect_docker,config)
@@ -444,9 +481,10 @@ def runtime_report(config):
             startup.append({"path":str(p),"kind":"SYMLINK" if p.is_symlink() else "ENTRY",
                             "matching_unit_names":[{"unit":name,"scope":scope} for name,scope in units if p.name==name],
                             "status":"REVIEW_ONLY"})
+    service_recheck=recheck_runtime_services(ai)
     recheck=recheck_runtime_containers(docker,ai)
     return {"services":services,"docker":docker,"process_candidates":ai,"process_errors":process_errors,
-            "docker_runtime_recheck":recheck,
+            "docker_runtime_recheck":recheck,"service_runtime_recheck":service_recheck,
             "startup_candidates":startup,"complete":False,
             "authorization":"BLOCKED","note":"Process names/cgroups and startup paths are candidates, not ownership proof; no command lines or environments collected."}
 
