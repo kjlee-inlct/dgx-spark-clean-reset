@@ -113,4 +113,12 @@ class WizardEvidenceTests(unittest.TestCase):
         self.assertEqual(len(rows),2)
         self.assertTrue(all(r["ownership"]=="UNVERIFIED" for r in rows))
 
+    def test_process_identity_independent_reads(self):
+        p=Path("/proc/42")
+        with patch.object(ev.ns,"pid_start_time",return_value=123), patch.object(ev.os,"readlink",side_effect=["pid:[1]",PermissionError(13,"denied")]):
+            row=ev.process_identity(p)
+        self.assertEqual(row["start_time"],123)
+        self.assertEqual(row["pid_namespace"],"pid:[1]")
+        self.assertEqual(row["mount_namespace"]["status"],"UNVERIFIED")
+
 if __name__=="__main__": unittest.main()
