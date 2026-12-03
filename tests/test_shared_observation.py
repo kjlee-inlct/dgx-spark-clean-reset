@@ -64,4 +64,46 @@ class SharedObservationTests(unittest.TestCase):
             self.assertEqual(report["authorization"],"BLOCKED")
             self.assertFalse(report["complete"])
 
+    def test_deleted_open_fd_matches_original_identity(self):
+        with TemporaryDirectory() as d:
+            root=Path(d); proc=root/"proc"; pid=proc/"1"
+            (pid/"fd").mkdir(parents=True); (pid/"fdinfo").mkdir()
+            target=root/"target"; target.write_bytes(b"data")
+            (pid/"stat").write_text("1 (fixture) S "+"0 "*18+"42 0\n")
+            (pid/"maps").write_text("")
+            with target.open("rb") as handle:
+                identity=ple.file_identity(target)
+                target.unlink()
+                (pid/"fd/7").symlink_to(f"/proc/self/fd/{handle.fileno()}")
+                (pid/"fdinfo/7").write_text("flags: 0100000\n")
+                result=ple._scan(proc,{ple.identity_key(identity)},False)
+                self.assertEqual(result["fd_matches"][0]["deleted_status"],"UNLINKED_OBSERVED")
+                self.assertEqual(result["fd_matches"][0]["link_count"],0)
+                self.assertFalse(result["complete"])
+
+    def test_namespace_partial_and_stable_counts(self):
+        with TemporaryDirectory() as d:
+            root=Path(d)
+            for number in (1,2):
+                p=root/str(number); (p/"ns").mkdir(parents=True)
+                (p/"stat").write_text(f"{number} (fixture) S "+"0 "*18+"42 0\n")
+                (p/"ns/pid").symlink_to("pid:[100]")
+                (p/"ns/mnt").symlink_to("mnt:[200]")
+            (root/"1/status").write_text("NSpid:\t1\t10\n")
+            report=ns.namespaces(root)
+            self.assertEqual(report["pids_seen"],2)
+            self.assertEqual(report["pids_read"],1)
+            self.assertEqual(report["observed_pid_namespaces"],["pid:[100]"])
+            self.assertEqual(report["error_counts"],{"RACE_POSSIBLE":1})
+            self.assertFalse(report["complete"])
+
+    def test_preview_coverage_counts_all_61(self):
+        rows=[{"path":f"/fixture/{i}","evidence":{"status":"NOT_OBSERVED" if i<20 else "UNVERIFIED",
+               "complete":False,"mapping":{"matches":[],"fd_matches":[]}}} for i in range(61)]
+        result=ev.summarize({"targets":rows,"authorization":"BLOCKED","complete":False})
+        self.assertEqual(result["target_summary_coverage"],{"total":61,"shown":20,"omitted":41})
+        self.assertEqual(result["all_target_status_counts"],{"NOT_OBSERVED":20,"UNVERIFIED":41})
+        self.assertEqual(result["all_target_coverage"]["complete"],0)
+        self.assertEqual(result["authorization"],"BLOCKED")
+
 if __name__=="__main__": unittest.main()
