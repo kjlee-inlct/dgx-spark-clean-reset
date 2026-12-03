@@ -59,16 +59,56 @@ def pid_start_time(path):
 def pid_set(proc):
     return sorted(int(p.name) for p in proc.iterdir() if p.name.isdecimal())
 
+def file_identity(target):
+    """Exact regular-file metadata; no filename-based equality."""
+    s=Path(target).stat()
+    if not stat.S_ISREG(s.st_mode): raise ValueError("regular file required")
+    return [s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns]
+
+def identity_key(identity):
+    return (os.major(identity[0]),os.minor(identity[0]),identity[1])
+
 def scan(proc=Path("/proc"), target=None, detailed=False):
-    """권한 오류, 종료 경쟁, PID namespace 한계를 명시한다."""
-    identity=None
-    if target is not None:
-        s=Path(target).stat()
-        if not stat.S_ISREG(s.st_mode): raise ValueError("regular file required")
-        identity=([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)
+    """Preserve the legacy single-target API and its safety checks."""
+    identities=None if target is None else {identity_key(file_identity(target))}
+    return _scan(proc,identities,detailed,target)
+
+def scan_many(targets,proc=Path("/proc"),detailed=True):
+    """Collect selected identities in one visible PID traversal; never certify absence."""
+    before={}; invalid={}
+    for raw in targets:
+        name=str(raw)
+        try: before[name]=file_identity(raw)
+        except (OSError,ValueError) as exc: invalid[name]=scan_error("target","identity before",exc)
+    if not before:
+        return {"targets":{},"invalid":invalid,"shared_scan":None,"complete":False}
+    shared=_scan(proc,{identity_key(v) for v in before.values()},detailed)
+    maps_by_key={}; fds_by_key={}
+    for row in shared["matches"]:
+        maps_by_key.setdefault((*row["device"],row["inode"]),[]).append(row)
+    for row in shared["fd_matches"]:
+        fds_by_key.setdefault((*row["device"],row["inode"]),[]).append(row)
+    results={}
+    for name,identity in before.items():
+        key=identity_key(identity)
+        mapping={**shared,"target":name,"matches":maps_by_key.get(key,[]),
+                 "fd_matches":fds_by_key.get(key,[])}
+        mapping["observed_pss_kib"]=sum(x["metrics_kib"].get("Pss",0) for x in mapping["matches"]) if detailed else None
+        after=None; error=None
+        try: after=file_identity(name)
+        except (OSError,ValueError) as exc: error=scan_error("target","identity after",exc)
+        results[name]={"identity":identity,"identity_after":after,
+                       "identity_status":"MATCHED" if after==identity else "UNVERIFIED",
+                       "identity_error":error,"mapping":mapping}
+    return {"targets":results,"invalid":invalid,"shared_scan":{"pids_seen":shared["pids_seen"],
+            "target_count":len(before),"unique_identities":len({identity_key(v) for v in before.values()}),
+            "pid_traversals":1,"complete":False},"complete":False}
+
+def _scan(proc,identities,detailed,target=None):
+    """Shared scanner: collect only requested identity matches, once per PID."""
     result={"matches":[],"fd_matches":[],"errors":[],"pids_seen":0,"scope":"visible PID namespace",
             "complete":False,"target":str(target) if target else None,
-            "fd_scan":"TARGET_IDENTITY_ONLY" if identity else "NOT_RUN_NO_TARGET",
+            "fd_scan":"TARGET_IDENTITY_ONLY" if identities is not None else "NOT_RUN_NO_TARGET",
             "effective_uid":os.geteuid(),"maps_pids_read":0,"fd_pids_read_without_errors":0}
     initial=pid_set(proc)
     result["pid_set_before"]=initial
@@ -85,18 +125,19 @@ def scan(proc=Path("/proc"), target=None, detailed=False):
             rows=parse_maps((p/("smaps" if detailed else "maps")).read_text(),detailed)
             result["maps_pids_read"]+=1
             for row in rows:
-                if ((row["device"],row["inode"])==identity if identity else is_candidate(row)):
+                if ((*row["device"],row["inode"]) in identities if identities is not None else is_candidate(row)):
                     result["matches"].append({"pid":int(p.name),**row})
         except (OSError,ValueError) as exc:
             result["errors"].append(scan_error(p.name,"maps/smaps",exc))
-        if identity:
+        if identities is not None:
             fd_errors=len(result["errors"])
             try:
                 for fd in (p/"fd").iterdir():
                     try:
                         s=fd.stat()
-                        if ([os.major(s.st_dev),os.minor(s.st_dev)],s.st_ino)==identity:
-                            match={"pid":int(p.name),"fd":fd.name,"access":"UNKNOWN"}
+                        if (os.major(s.st_dev),os.minor(s.st_dev),s.st_ino) in identities:
+                            match={"pid":int(p.name),"fd":fd.name,"access":"UNKNOWN",
+                                   "device":[os.major(s.st_dev),os.minor(s.st_dev)],"inode":s.st_ino}
                             try:
                                 info=(p/"fdinfo"/fd.name).read_text()
                                 flag_line=next((x for x in info.splitlines() if x.startswith("flags:")),None)
