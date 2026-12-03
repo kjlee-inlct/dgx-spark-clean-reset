@@ -93,4 +93,24 @@ class WizardEvidenceTests(unittest.TestCase):
         result=ev.storage_report(["relative"],{})
         scan.assert_not_called()
         self.assertEqual(result["roots"][0]["discovery"]["status"],"UNVERIFIED")
+    def test_process_links_exact_cgroup_and_main_pid(self):
+        cid="a"*64
+        c={"target":cid,"pid":42,"running":True}
+        for raw in ("0::/system.slice/docker-"+cid+".scope", "2:cpu:/docker/"+cid):
+            row=ev.process_links(raw,[c],[],42)[0]
+            self.assertEqual(row["observed_bases"],["MAIN_PID","EXACT_CGROUP_COMPONENT"])
+            self.assertEqual(row["ownership"],"UNVERIFIED")
+        self.assertEqual(ev.process_links("0::/docker/"+cid[:12],[c],[],43),[])
+        self.assertEqual(ev.process_links("invalid/docker/"+cid,[c],[],43),[])
+        self.assertEqual(ev.process_links("0::/docker/"+cid+"suffix",[c],[],43),[])
+        self.assertEqual(ev.process_links("",[{**c,"running":False}],[],42),[])
+        self.assertEqual(ev.process_links("",[{**c,"target":cid[:12]}],[],42),[])
+        self.assertEqual(ev.process_links("",[c],[],42)[0]["observed_bases"],["MAIN_PID"])
+
+    def test_process_links_ambiguous_candidates_not_attested(self):
+        a="a"*64; b="b"*64
+        rows=ev.process_links("0::/docker/"+a,[{"target":a},{"target":b,"pid":42,"running":True}],[],42)
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all(r["ownership"]=="UNVERIFIED" for r in rows))
+
 if __name__=="__main__": unittest.main()
