@@ -379,6 +379,36 @@ def process_identity(p):
             "mount_namespace":safe_call(os.readlink,p/"ns/mnt")}
 
 
+def recheck_runtime_containers(docker, candidates):
+    """Bound reinspection to matched exact IDs; snapshot comparison is not ownership."""
+    initial=docker.get("daemon")
+    before=safe_call(rp.daemon_identity)
+    ids={link["target"] for row in candidates for link in row["links"]
+         if link["kind"]=="container"}
+    resources={r["target"]:r for r in docker.get("resources",[]) if r["kind"]=="container"}
+    results={}
+    if not initial or before!=initial:
+        return {"status":"UNVERIFIED","reason":"DAEMON_UNAVAILABLE_OR_DRIFT","containers":results}
+    for target in sorted(ids):
+        old=resources[target]
+        fresh=safe_call(inventory.details,"container",target)
+        state=fresh.get("State",{})
+        if fresh.get("Id")!=target or any(k not in state for k in ("Pid","Running","Restarting")):
+            status="UNVERIFIED"
+        elif (state["Pid"],state["Running"],state["Restarting"])!=(old.get("pid"),old.get("running"),old.get("restarting")):
+            status="DRIFT"
+        else:
+            status="SNAPSHOT_MATCH_OBSERVED"
+        results[target]={"status":status,"ownership":"UNVERIFIED"}
+    after=safe_call(rp.daemon_identity)
+    if after!=initial:
+        for row in results.values(): row["status"]="UNVERIFIED"
+        return {"status":"UNVERIFIED","reason":"DAEMON_UNAVAILABLE_OR_DRIFT","containers":results}
+    return {"status":"OBSERVED" if docker.get("status")=="OBSERVED" and all(
+                r["status"]=="SNAPSHOT_MATCH_OBSERVED" for r in results.values()) else "UNVERIFIED",
+            "containers":results,"note":"Separate snapshots; same-PID restart and transient drift not excluded."}
+
+
 def runtime_report(config):
     services=sa.services()
     docker=safe_call(inventory.collect_docker,config)
@@ -414,7 +444,9 @@ def runtime_report(config):
             startup.append({"path":str(p),"kind":"SYMLINK" if p.is_symlink() else "ENTRY",
                             "matching_unit_names":[{"unit":name,"scope":scope} for name,scope in units if p.name==name],
                             "status":"REVIEW_ONLY"})
+    recheck=recheck_runtime_containers(docker,ai)
     return {"services":services,"docker":docker,"process_candidates":ai,"process_errors":process_errors,
+            "docker_runtime_recheck":recheck,
             "startup_candidates":startup,"complete":False,
             "authorization":"BLOCKED","note":"Process names/cgroups and startup paths are candidates, not ownership proof; no command lines or environments collected."}
 
