@@ -104,6 +104,14 @@ def scan_many(targets,proc=Path("/proc"),detailed=True):
             "target_count":len(before),"unique_identities":len({identity_key(v) for v in before.values()}),
             "pid_traversals":1,"complete":False},"complete":False}
 
+def fd_mount_id(info):
+    """Optional Linux fdinfo mount identifier; never infer it from a path."""
+    values=[line.split(":",1)[1].strip() for line in info.splitlines() if line.startswith("mnt_id:")]
+    if not values: return None
+    if len(values)!=1 or not values[0].isdecimal() or int(values[0])<=0:
+        raise ValueError("invalid fdinfo mount ID")
+    return int(values[0])
+
 def _scan(proc,identities,detailed,target=None):
     """Shared scanner: collect only requested identity matches, once per PID."""
     result={"matches":[],"fd_matches":[],"errors":[],"pids_seen":0,"scope":"visible PID namespace",
@@ -139,9 +147,12 @@ def _scan(proc,identities,detailed,target=None):
                         if (os.major(s.st_dev),os.minor(s.st_dev),s.st_ino) in identities:
                             match={"pid":int(p.name),"fd":fd.name,"access":"UNKNOWN",
                                    "device":[os.major(s.st_dev),os.minor(s.st_dev)],"inode":s.st_ino,
-                                   "link_count":s.st_nlink,"deleted_status":"UNVERIFIED"}
+                                   "link_count":s.st_nlink,"deleted_status":"UNVERIFIED",
+                                   "mount_id":None,"mount_id_status":"UNVERIFIED"}
                             try:
                                 info=(p/"fdinfo"/fd.name).read_text()
+                                mount_id=fd_mount_id(info)
+                                match["mount_id"]=mount_id
                                 flag_line=next((x for x in info.splitlines() if x.startswith("flags:")),None)
                                 if flag_line is None: raise ValueError("missing fd flags")
                                 flags=int(flag_line.split()[1],8)
@@ -154,6 +165,8 @@ def _scan(proc,identities,detailed,target=None):
                                 if (current.st_dev,current.st_ino)!=(s.st_dev,s.st_ino):
                                     raise OSError(errno.ESRCH,"FD identity changed")
                                 match["identity_recheck"]="MATCHED"
+                                if match["mount_id"] is not None:
+                                    match["mount_id_status"]="OBSERVED"
                                 match["link_count_after"]=current.st_nlink
                                 if current.st_nlink==s.st_nlink:
                                     match["deleted_status"]="UNLINKED_OBSERVED" if stat.S_ISREG(s.st_mode) and s.st_nlink==0 else "NOT_OBSERVED"
@@ -178,7 +191,11 @@ def _scan(proc,identities,detailed,target=None):
         result["pid_observations"].append({"pid":number,"start_before":start,"start_after":end,"stable":stable})
         for row in result["matches"][match_start:]+result["fd_matches"][fd_start:]:
             row["pid_identity_status"]="MATCHED" if stable else "UNVERIFIED"
-            if not stable and "deleted_status" in row: row["deleted_status"]="UNVERIFIED"
+            if not stable and "deleted_status" in row:
+                row["deleted_status"]="UNVERIFIED"
+                row["mount_id_status"]="UNVERIFIED"
+                row["access"]="UNKNOWN"
+            row["pid_start_time"]=start if stable else None
     try:
         final=pid_set(proc)
         result["pid_set_after"]=final
