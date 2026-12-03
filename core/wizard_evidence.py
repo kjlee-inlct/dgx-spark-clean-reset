@@ -277,6 +277,13 @@ def storage_report(paths,docker,limit=10000):
     return {"roots":rows,"docker":docker,"allocation":allocation_summary([r["tree"] for r in rows]),"authorization":"BLOCKED"}
 
 def target_report(paths):
+    paths=list(paths)
+    if len(paths)>1:
+        try: return ns.observe_many(paths)
+        except Exception as exc:
+            return {"effective_uid":os.geteuid(),"scope":"visible PID namespace",
+                    "targets":[{"path":str(p),"evidence":{**error_record(exc),"complete":False,"authorization":"BLOCKED"}} for p in paths],
+                    "shared_scan":None,"authorization":"BLOCKED","complete":False}
     return {"effective_uid":os.geteuid(),"scope":"visible PID namespace",
             "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "targets":[{"path":str(p),"evidence":safe_call(ns.observe,p)} for p in paths],
