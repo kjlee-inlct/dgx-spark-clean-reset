@@ -126,7 +126,8 @@ def _scan(proc,identities,detailed,target=None):
             result["maps_pids_read"]+=1
             for row in rows:
                 if ((*row["device"],row["inode"]) in identities if identities is not None else is_candidate(row)):
-                    result["matches"].append({"pid":int(p.name),**row})
+                    result["matches"].append({"pid":int(p.name),**row,
+                        "deleted_path_hint":row["path"].endswith(" (deleted)")})
         except (OSError,ValueError) as exc:
             result["errors"].append(scan_error(p.name,"maps/smaps",exc))
         if identities is not None:
@@ -137,7 +138,8 @@ def _scan(proc,identities,detailed,target=None):
                         s=fd.stat()
                         if (os.major(s.st_dev),os.minor(s.st_dev),s.st_ino) in identities:
                             match={"pid":int(p.name),"fd":fd.name,"access":"UNKNOWN",
-                                   "device":[os.major(s.st_dev),os.minor(s.st_dev)],"inode":s.st_ino}
+                                   "device":[os.major(s.st_dev),os.minor(s.st_dev)],"inode":s.st_ino,
+                                   "link_count":s.st_nlink,"deleted_status":"UNVERIFIED"}
                             try:
                                 info=(p/"fdinfo"/fd.name).read_text()
                                 flag_line=next((x for x in info.splitlines() if x.startswith("flags:")),None)
@@ -152,6 +154,11 @@ def _scan(proc,identities,detailed,target=None):
                                 if (current.st_dev,current.st_ino)!=(s.st_dev,s.st_ino):
                                     raise OSError(errno.ESRCH,"FD identity changed")
                                 match["identity_recheck"]="MATCHED"
+                                match["link_count_after"]=current.st_nlink
+                                if current.st_nlink==s.st_nlink:
+                                    match["deleted_status"]="UNLINKED_OBSERVED" if stat.S_ISREG(s.st_mode) and s.st_nlink==0 else "NOT_OBSERVED"
+                                else:
+                                    result["errors"].append(scan_error(p.name,"fd link count",OSError(errno.ESRCH,"FD link count changed")))
                             except OSError as exc:
                                 match["identity_recheck"]="UNVERIFIED"
                                 match["access"]="UNKNOWN"
@@ -171,6 +178,7 @@ def _scan(proc,identities,detailed,target=None):
         result["pid_observations"].append({"pid":number,"start_before":start,"start_after":end,"stable":stable})
         for row in result["matches"][match_start:]+result["fd_matches"][fd_start:]:
             row["pid_identity_status"]="MATCHED" if stable else "UNVERIFIED"
+            if not stable and "deleted_status" in row: row["deleted_status"]="UNVERIFIED"
     try:
         final=pid_set(proc)
         result["pid_set_after"]=final
