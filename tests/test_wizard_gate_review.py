@@ -59,6 +59,8 @@ class GateReviewTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             p=Path(d); (p/"1").mkdir(); (p/"1/maps").write_text("")
             (p/"2").mkdir()
+            for number in (1,2):
+                (p/str(number)/"stat").write_text(f"{number} (fixture) S "+"0 "*18+f"{number} 0\n")
             result=ple_analyzer.scan(p)
             self.assertEqual(result["maps_pids_read"],1)
             self.assertEqual(result["pids_seen"],2)
