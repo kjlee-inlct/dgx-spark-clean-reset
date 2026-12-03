@@ -344,15 +344,32 @@ def venv_report(home):
             "active_venv":os.environ.get("VIRTUAL_ENV"),"candidates":rows,"complete":False,"authorization":"BLOCKED"}
 
 def process_links(cgroup,containers,units,pid):
-    """Exact cgroup path segment or PID matches only; no ownership attestation."""
-    components={part for line in cgroup.splitlines() for part in line.split("/") if part}
+    """Report independent candidate evidence, never ownership attestation."""
+    components=set()
+    for line in cgroup.splitlines():
+        fields=line.split(":",2)
+        if len(fields)!=3 or not fields[0].isdecimal() or not fields[2].startswith("/"):
+            continue
+        if fields[0]=="0" and fields[1] or fields[0]!="0" and not fields[1]:
+            continue
+        components.update(part for part in fields[2].split("/") if part)
     matches=[]
     for c in containers:
         target=c.get("target","")
-        if c.get("pid")==pid or (target and (target in components or "docker-"+target+".scope" in components)):
-            matches.append({"kind":"container","target":target,"basis":"PID_OR_CGROUP"})
+        if not isinstance(target,str) or not re.fullmatch(r"[0-9a-f]{64}",target):
+            continue
+        bases=[]
+        if type(pid) is int and pid>0 and c.get("pid")==pid and c.get("running") is True:
+            bases.append("MAIN_PID")
+        if target in components or "docker-"+target+".scope" in components:
+            bases.append("EXACT_CGROUP_COMPONENT")
+        if bases:
+            matches.append({"kind":"container","target":target,"basis":"PID_OR_CGROUP",
+                            "observed_bases":bases,"ownership":"UNVERIFIED"})
     for name,scope in units:
-        if name in components: matches.append({"kind":"service","unit":name,"scope":scope,"basis":"CGROUP_COMPONENT"})
+        if name in components:
+            matches.append({"kind":"service","unit":name,"scope":scope,"basis":"CGROUP_COMPONENT",
+                            "ownership":"UNVERIFIED"})
     return matches
 
 def runtime_report(config):
