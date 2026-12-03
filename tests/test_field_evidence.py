@@ -23,11 +23,39 @@ class FieldEvidenceTests(unittest.TestCase):
             p=Path(d); target=p/"model"; target.touch()
             proc=p/"proc"; pid=proc/"1"; (pid/"fd").mkdir(parents=True); (pid/"fdinfo").mkdir()
             (pid/"maps").write_text("")
+            (pid/"stat").write_text("1 (test) S "+"0 "*18+"42 0\n")
             (pid/"fd/7").symlink_to(target)
             (pid/"fdinfo/7").write_text("flags:\t0100002\n")
             result=ple.scan(proc,target)
             self.assertEqual(result["fd_matches"][0]["access"],"READ_WRITE")
             self.assertFalse(result["complete"])
+    def test_pid_start_time_parenthesized_name(self):
+        with TemporaryDirectory() as d:
+            p=Path(d)
+            (p/"stat").write_text("1 (name with ) spaces) S "+"0 "*18+"123 0\n")
+            self.assertEqual(ple.pid_start_time(p),123)
+            (p/"stat").write_text("broken")
+            with self.assertRaises(ValueError): ple.pid_start_time(p)
+
+    def test_pid_reuse_is_not_clean_absence(self):
+        with TemporaryDirectory() as d:
+            p=Path(d); pid=p/"1"; pid.mkdir()
+            (pid/"maps").write_text("")
+            with patch("analyzers.ple_analyzer.pid_start_time",side_effect=[10,20]):
+                result=ple.scan(p)
+            self.assertEqual(result["pid_observations"],[{"pid":1,"start_before":10,"start_after":20,"stable":False}])
+            self.assertEqual(result["error_counts"]["RACE_POSSIBLE"],1)
+            self.assertFalse(result["complete"])
+
+    def test_pid_set_drift(self):
+        with TemporaryDirectory() as d:
+            p=Path(d)
+            with patch("analyzers.ple_analyzer.pid_set",side_effect=[[],[9]]):
+                result=ple.scan(p)
+            self.assertEqual(result["pids_added"],[9])
+            self.assertEqual(result["error_counts"]["RACE_POSSIBLE"],1)
+            self.assertFalse(result["complete"])
+
     @patch("analyzers.system_analyzer.command")
     def test_service_properties(self,command):
         command.return_value={"status":"OBSERVED","value":"Id=vllm.service\nMainPID=42\nEnvironment=SECRET\n"}
