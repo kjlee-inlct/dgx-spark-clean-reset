@@ -71,3 +71,9 @@ Do not state "40 defects confirmed". The matrix contains 40 tracked candidates w
 - Every code change must add/update CPU and Fake-Docker regression tests, run exact-SHA CI, then retest only affected DGX menus under operator direction.
 - Do not commit raw local reports, tokens, environment variables, command lines, or sensitive host identifiers.
 
+
+## Source remediation — UX-016
+
+Baseline branch HEAD `8a0c5ace0bfded0329924f8d756dc71e67aecee7`, push CI run 47052792731 success. Single report/backup/session selectors retain single cardinality and now advertise exactly one listed number; comma or multiple numbers produce a singular retry message. Multi-target selection remains unchanged. Regression tests cover single retry, duplicates, range, cancellation, and 61-target selection. Test commit `b51c5135e7a5a939c7f3721b67fc9c0c99d0579b`; fix commit `cc27ae5f3dd2114825c4cbfe015b1f4846154ec4`. CI and field acceptance must be checked separately; no cleanup authority or version change. WP1 shared PID scan and race coverage remain open.
+
+Menu 17 hash correction: operator handoff supplies terminal-reported SHA256 `3f0ec0decf5776148357a250d06600af4fd0c8cf2b7e3b344b56ff08042a6cb6`; independent recomputation from original local report remains UNVERIFIED.
