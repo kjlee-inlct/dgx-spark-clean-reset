@@ -119,3 +119,10 @@ The 61 selected entries were 28 Host OrcaRouter cache files (indices 161–188),
 Menu 17: inventory 6, Docker review 24, modes 5, host cleanup 8; Docker statuses BLOCKED 7, PROTECTED 11, IN_USE 4, BACKUP_REQUIRED 2; NOT_CERTIFIED, authorization BLOCKED, execution_plan false. Menu 18 reports the same counts and remains NOT_CERTIFIED/BLOCKED. Keep-models and Full Reset remain review-only.
 
 No new privileged observation, cleanup, container stop, Docker restart, deletion, cache purge, or apply is authorized by this matrix. All raw local reports remain outside Git.
+
+### 2026-12-03 source remediation increment
+
+- UX-016: single-cardinality prompt and retry corrected in `cc27ae5f3dd2114825c4cbfe015b1f4846154ec4`; regression commit `b51c5135e7a5a939c7f3721b67fc9c0c99d0579b`. Push CI run 47055773089 at `b538b169251e4a18da83990f522e172128666b3f` SUCCESS. Field NOT_RUN.
+- FUNC-006: source increment `76eeb0e2b1d9659e33e7d83fb19ffce632caffde` records PID start time before/after, visible PID set drift, FD device/inode recheck and uncertain PID attribution. Regression fixtures `db89730ca762e990e92af5c1fb78a2a5ab298549`. Same-inode FD reopen and between-snapshot PID churn remain undetectable; no atomic snapshot or global fence. CPU/CI pending at this increment, field NOT_RUN; E-05 remains open.
+- FUNC-003/005/007/022: shared multi-target traversal and full coverage remain open. No acceptance or authorization changes.
+- Historical ID ranges UX-018–049 and FUNC-024–040 remain UNRESOLVED_HISTORY pending original definitions; FUNC-041 withdrawn, FUNC-042 tentative/unverified. Do not count these as defined candidates.
