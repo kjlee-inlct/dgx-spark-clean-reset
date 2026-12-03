@@ -9,6 +9,7 @@ from collections import Counter
 import datetime
 import subprocess
 import stat
+import re
 import manager as m
 import reset_plan as rp
 from analyzers.ple_analyzer import scan,scan_error,scan_many,file_identity,pid_start_time
@@ -48,6 +49,54 @@ def read_nspid(p):
             raise ValueError("invalid NSpid")
     raise ValueError("NSpid unavailable")
 
+def parse_mountinfo(raw):
+    """Keep namespace-local mount identity; source is a hint, not host backing proof."""
+    rows={}
+    def unescape(value):
+        return re.sub(r"\\(040|011|012|134)",lambda m:chr(int(m.group(1),8)),value)
+    for line in raw.splitlines():
+        left,sep,right=line.partition(" - ")
+        fields=left.split(); tail=right.split()
+        if not sep or len(fields)<6 or len(tail)!=3: raise ValueError("invalid mountinfo")
+        mount,parent=int(fields[0]),int(fields[1])
+        device=[int(x) for x in fields[2].split(":")]
+        if mount<=0 or parent<=0 or len(device)!=2 or min(device)<0 or mount in rows:
+            raise ValueError("invalid or duplicate mount identity")
+        rows[mount]={"mount_id":mount,"parent_id":parent,"device":device,
+                     "root":unescape(fields[3]),"mount_point":unescape(fields[4]),
+                     "filesystem":tail[0],"source":unescape(tail[1])}
+    return rows
+
+def correlate_fd_mounts(mapping,scope,proc=Path("/proc"),cache=None):
+    """Re-read relevant PID scope only; no namespace entry or backing-path assertion."""
+    if cache is None: cache={}
+    candidates={r["pid"]:r for r in scope.get("processes",[]) if r.get("status")=="OBSERVED"}
+    for fd in mapping.get("fd_matches",[]):
+        fd["mount_correlation"]={"status":"UNVERIFIED"}
+        pid=fd.get("pid"); start=fd.get("pid_start_time"); row=candidates.get(pid)
+        if (not row or start is None or row.get("start_before")!=start
+                or fd.get("mount_id_status")!="OBSERVED"): continue
+        p=proc/str(pid); key=(pid,start,row["mount_ns"])
+        if key not in cache:
+            try:
+                if pid_start_time(p)!=start or os.readlink(p/"ns/mnt")!=row["mount_ns"]:
+                    raise OSError(errno.ESRCH,"mount scope changed")
+                table=parse_mountinfo((p/"mountinfo").read_text())
+                if pid_start_time(p)!=start or os.readlink(p/"ns/mnt")!=row["mount_ns"]:
+                    raise OSError(errno.ESRCH,"mount scope changed")
+                cache[key]={"table":table}
+            except (OSError,ValueError) as exc:
+                cache[key]={"error":scan_error(pid,"mountinfo",exc)}
+        observed=cache[key]
+        if "error" in observed:
+            fd["mount_correlation"]["error"]=observed["error"]
+            continue
+        mount=observed["table"].get(fd["mount_id"])
+        if mount and mount["device"]==fd.get("device"):
+            fd["mount_correlation"]={"status":"NAMESPACE_MOUNT_MATCH_OBSERVED",
+                "mount_namespace":row["mount_ns"],"mount":mount,"host_backing_path":"UNVERIFIED"}
+    return mapping
+
 def docker_pids():
     out=[]
     ids=m.run(m.DOCKER+["ps","-q","--no-trunc"],True).stdout.split()
@@ -86,6 +135,7 @@ def observe(target):
     before=(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns)
     ns=namespaces()
     evidence=scan(target=p,detailed=True)
+    correlate_fd_mounts(evidence,ns)
     lsof=lsof_observation(p)
     try: containers={"status":"OBSERVED","value":docker_pids()}
     except Exception as e: containers={"status":"UNVERIFIED","error":str(e)}
@@ -115,10 +165,11 @@ def observe_many(targets):
     ns=namespaces() if batch["targets"] else {"complete":False,"errors":[]}
     try: containers={"status":"OBSERVED","value":docker_pids()} if batch["targets"] else {"status":"NOT_RUN"}
     except Exception as exc: containers={"status":"UNVERIFIED","error":str(exc)}
-    results={}
+    results={}; mount_cache={}
     for name,row in batch["targets"].items():
         lsof=lsof_observation(name)
         mapping=row["mapping"]
+        correlate_fd_mounts(mapping,ns,cache=mount_cache)
         status="IN_USE_OBSERVED" if mapping["matches"] or mapping["fd_matches"] or lsof.get("pids") else "NOT_OBSERVED"
         after=None
         try: after=file_identity(name)
