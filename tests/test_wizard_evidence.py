@@ -163,4 +163,15 @@ class WizardEvidenceTests(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertTrue(all(link["service_evidence"]["ownership"]=="UNVERIFIED" for row in rows for link in row["links"]))
 
+    def test_process_identity_stability(self):
+        first={"start_time":123,"pid_namespace":"pid:[1]","mount_namespace":"mnt:[2]"}
+        self.assertTrue(ev.process_identity_stable(first,dict(first)))
+        for field,value in (("start_time",124),("pid_namespace","pid:[3]"),("mount_namespace","mnt:[4]")):
+            self.assertFalse(ev.process_identity_stable(first,{**first,field:value}))
+        for value in (None,True,"123",-1,{"status":"UNVERIFIED"}):
+            invalid={**first,"start_time":value}
+            self.assertFalse(ev.process_identity_stable(invalid,invalid))
+        partial={**first,"mount_namespace":{"status":"UNVERIFIED"}}
+        self.assertFalse(ev.process_identity_stable(partial,partial))
+
 if __name__=="__main__": unittest.main()
