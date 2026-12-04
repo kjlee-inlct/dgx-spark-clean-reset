@@ -139,4 +139,79 @@ class SharedObservationTests(unittest.TestCase):
         for raw in ("broken",line+"\n"+line):
             with self.assertRaises(ValueError): ns.parse_mountinfo(raw)
 
+    def test_shared_errors_count_once_for_61_paths(self):
+        with TemporaryDirectory() as d:
+            root=Path(d); proc=root/"proc"; pid=proc/"1"
+            (pid/"fd").mkdir(parents=True)
+            (pid/"stat").write_text("1 (fixture) S "+"0 "*18+"42 0\n")
+            targets=[root/f"target-{i}" for i in range(61)]
+            for target in targets: target.touch()
+            batch=ple.scan_many(targets,proc,detailed=False)
+            shared=batch["shared_scan"]
+            self.assertEqual(shared["target_count"],61)
+            self.assertEqual(shared["unique_identities"],61)
+            self.assertEqual(shared["error_event_count"],1)
+            self.assertEqual(shared["error_counts"],{"RACE_POSSIBLE":1})
+            self.assertEqual(shared["error_source_counts"],{"maps/smaps":1})
+            self.assertEqual(shared["pid_coverage"]["maps_not_read"],1)
+            self.assertEqual(shared["pid_coverage"]["stable_pids"],1)
+            self.assertEqual(sum(len(r["mapping"]["errors"]) for r in batch["targets"].values()),61)
+            self.assertFalse(batch["complete"])
+
+    def test_alias_unique_match_and_invalid_coverage(self):
+        with TemporaryDirectory() as d:
+            root=Path(d); proc=root/"proc"; pid=proc/"1"
+            (pid/"fd").mkdir(parents=True)
+            (pid/"stat").write_text("1 (fixture) S "+"0 "*18+"42 0\n")
+            target=root/"target"; target.touch()
+            alias=root/"alias"; os.link(target,alias)
+            st=target.stat()
+            (pid/"maps").write_text(f"1000-2000 r--s 0 {os.major(st.st_dev):x}:{os.minor(st.st_dev):x} {st.st_ino} /fixture\n")
+            batch=ple.scan_many([target,alias,root/"missing"],proc,detailed=False)
+            shared=batch["shared_scan"]
+            self.assertEqual(shared["alias_path_count"],1)
+            self.assertEqual(shared["invalid_target_count"],1)
+            self.assertEqual(shared["unique_identity_match_counts"],{"maps":1,"fd":0})
+            self.assertEqual(sum(len(r["mapping"]["matches"]) for r in batch["targets"].values()),2)
+
+    def test_no_valid_targets_skips_observation(self):
+        with TemporaryDirectory() as d:
+            paths=[str(Path(d)/"missing"),"relative"]
+            with patch.object(ple,"_scan") as scan, patch.object(ns,"namespaces") as scope, patch.object(ns,"docker_pids") as docker, patch.object(ns,"lsof_observation") as lsof:
+                report=ns.observe_many(paths)
+            for mock in (scan,scope,docker,lsof): mock.assert_not_called()
+            self.assertIsNone(report["shared_scan"])
+            coverage=report["observation_coverage"]
+            self.assertEqual(coverage["selected_paths"],2)
+            self.assertEqual(coverage["valid_paths"],0)
+            self.assertEqual(coverage["invalid_paths"],2)
+            self.assertEqual(coverage["shared_scan_status"],"NOT_RUN")
+            self.assertEqual(coverage["lsof_status_counts"],{"NOT_RUN":2})
+            self.assertIsNone(coverage["namespace_scope"]["pids_seen"])
+            self.assertEqual(report["authorization"],"BLOCKED")
+
+    def test_shared_final_pid_scope_unknown_and_changed(self):
+        with TemporaryDirectory() as d:
+            root=Path(d); proc=root/"proc"; proc.mkdir()
+            target=root/"target"; target.touch()
+            with patch.object(ple,"pid_set",side_effect=[[],OSError(13,"denied")]):
+                coverage=ple.scan_many([target],proc)["shared_scan"]["pid_coverage"]
+            for field in ("final_pids","pids_added","pids_removed"):
+                self.assertIsNone(coverage[field])
+            with patch.object(ple,"pid_set",side_effect=[[],[2]]):
+                coverage=ple.scan_many([target],proc)["shared_scan"]["pid_coverage"]
+            self.assertEqual(coverage["final_pids"],1)
+            self.assertEqual(coverage["pids_added"],1)
+            self.assertEqual(coverage["pids_removed"],0)
+
+    def test_summary_exposes_coverage_and_blocker_omissions(self):
+        coverage={"selected_paths":61,"valid_paths":60,"invalid_paths":1,"complete":False}
+        shared={"error_event_count":3}
+        summary=ev.summarize({"observation_coverage":coverage,"shared_scan":shared,"authorization":"BLOCKED"})
+        self.assertEqual(summary["observation_coverage"],coverage)
+        self.assertEqual(summary["shared_scan"],shared)
+        self.assertEqual(summary["authorization"],"BLOCKED")
+        summary=ev.summarize({"kind":"FIELD_EVIDENCE_REVIEW","fresh_intent":{"blockers":list(range(25))}})
+        self.assertEqual(summary["fresh_blockers_coverage"],{"total":25,"shown":20,"omitted":5})
+
 if __name__=="__main__": unittest.main()
