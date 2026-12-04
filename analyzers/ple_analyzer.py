@@ -100,8 +100,24 @@ def scan_many(targets,proc=Path("/proc"),detailed=True):
         results[name]={"identity":identity,"identity_after":after,
                        "identity_status":"MATCHED" if after==identity else "UNVERIFIED",
                        "identity_error":error,"mapping":mapping}
-    return {"targets":results,"invalid":invalid,"shared_scan":{"pids_seen":shared["pids_seen"],
-            "target_count":len(before),"unique_identities":len({identity_key(v) for v in before.values()}),
+    unique=len({identity_key(v) for v in before.values()})
+    final=shared["pid_set_after"]
+    stable=sum(row["stable"] is True for row in shared["pid_observations"])
+    seen=shared["pids_seen"]
+    coverage={"initial_pids":seen,"final_pids":len(final) if final is not None else None,
+              "stable_pids":stable,"unstable_pids":seen-stable,
+              "maps_read":shared["maps_pids_read"],"maps_not_read":seen-shared["maps_pids_read"],
+              "fd_read_without_errors":shared["fd_pids_read_without_errors"],
+              "fd_not_read_without_errors":seen-shared["fd_pids_read_without_errors"],
+              "pids_added":len(shared["pids_added"]) if final is not None else None,
+              "pids_removed":len(shared["pids_removed"]) if final is not None else None}
+    return {"targets":results,"invalid":invalid,"shared_scan":{"pids_seen":seen,
+            "target_count":len(before),"unique_identities":unique,
+            "invalid_target_count":len(invalid),"alias_path_count":len(before)-unique,
+            "pid_coverage":coverage,"error_counts":dict(shared["error_counts"]),
+            "error_source_counts":dict(Counter(e["source"] for e in shared["errors"])),
+            "error_event_count":len(shared["errors"]),
+            "unique_identity_match_counts":{"maps":len(shared["matches"]),"fd":len(shared["fd_matches"])},
             "pid_traversals":1,"complete":False},"complete":False}
 
 def fd_mount_id(info):
