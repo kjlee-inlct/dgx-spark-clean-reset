@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from collections import Counter
 import datetime
+import time
 import subprocess
 import stat
 import re
@@ -107,13 +108,20 @@ def docker_pids():
         out.append({"id":target,"pid":d.get("State",{}).get("Pid"),"mounts":d.get("Mounts",[])})
     return out
 
-def lsof_observation(target):
+LSOF_TARGET_TIMEOUT=60
+LSOF_BATCH_BUDGET=120
+
+def lsof_observation(target,timeout=LSOF_TARGET_TIMEOUT):
     """Independent read-only open-file observation; absence is not proof."""
+    if timeout<=0:
+        return {"status":"NOT_RUN","reason":"LSOF_BUDGET_EXHAUSTED","pids":[],"complete":False}
     try:
         result=subprocess.run(["lsof","-t","--",str(target)],env=m.ENV,
-                              capture_output=True,text=True,timeout=60,check=False)
+                              capture_output=True,text=True,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired:
+        return {"status":"TIMEOUT","pids":[],"complete":False}
     except (OSError,subprocess.SubprocessError) as exc:
-        return {"status":"UNVERIFIED","error":str(exc),"pids":[]}
+        return {"status":"UNVERIFIED","error":str(exc),"pids":[],"complete":False}
     lines=result.stdout.split()
     pids=sorted({int(x) for x in lines if x.isdecimal() and int(x)>0})
     if result.stderr.strip() or any(not x.isdecimal() or int(x)<=0 for x in lines):
@@ -149,7 +157,7 @@ def observe(target):
             "authorization":"BLOCKED","note":"Visible PID namespace only; no proof of global quiescence."}
 
 
-def observe_many(targets):
+def observe_many(targets,lsof_budget=LSOF_BATCH_BUDGET):
     """Read-only batch observation with isolated target failures and shared scope."""
     started=datetime.datetime.now(datetime.timezone.utc).isoformat()
     valid=[]; invalid={}
@@ -166,8 +174,12 @@ def observe_many(targets):
     try: containers={"status":"OBSERVED","value":docker_pids()} if batch["targets"] else {"status":"NOT_RUN"}
     except Exception as exc: containers={"status":"UNVERIFIED","error":str(exc)}
     results={}; mount_cache={}
+    lsof_started=time.monotonic()
+    lsof_deadline=lsof_started+max(0,min(lsof_budget,LSOF_BATCH_BUDGET))
     for name,row in batch["targets"].items():
-        lsof=lsof_observation(name)
+        remaining=lsof_deadline-time.monotonic()
+        lsof=lsof_observation(name,timeout=min(LSOF_TARGET_TIMEOUT,remaining)) if remaining>0 else {
+            "status":"NOT_RUN","reason":"LSOF_BUDGET_EXHAUSTED","pids":[],"complete":False}
         mapping=row["mapping"]
         correlate_fd_mounts(mapping,ns,cache=mount_cache)
         status="IN_USE_OBSERVED" if mapping["matches"] or mapping["fd_matches"] or lsof.get("pids") else "NOT_OBSERVED"
@@ -189,7 +201,9 @@ def observe_many(targets):
         results[name]={**row,"complete":False,"authorization":"BLOCKED"}
     target_rows=[{"path":str(raw),"evidence":results[str(raw)]} for raw in targets]
     shared_summary=batch["shared_scan"]
-    coverage={"selected_paths":len(target_rows),"distinct_paths":len(results),
+    coverage={"lsof_budget_seconds":max(0,min(lsof_budget,LSOF_BATCH_BUDGET)),
+              "lsof_phase_elapsed_seconds":round(time.monotonic()-lsof_started,3),
+              "selected_paths":len(target_rows),"distinct_paths":len(results),
               "valid_paths":len(batch["targets"]),"invalid_paths":len(invalid),
               "status_counts":dict(Counter(r["evidence"]["status"] for r in target_rows)),
               "target_identity_drift_count":sum(r["status"]=="TARGET_DRIFT" for r in results.values()),
