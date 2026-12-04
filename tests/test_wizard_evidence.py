@@ -141,4 +141,26 @@ class WizardEvidenceTests(unittest.TestCase):
             self.assertEqual(ev.recheck_runtime_containers(docker,candidates)["status"],"UNVERIFIED")
             inspect.assert_not_called()
 
+    def test_service_candidate_evidence(self):
+        unit="example.service"
+        group="/system.slice/"+unit
+        details={"status":"OBSERVED","properties":{"Id":unit,"MainPID":"42","ControlGroup":group}}
+        for raw in ("0::"+group,"0::"+group+"/child","2:name=systemd:"+group):
+            self.assertEqual(ev.service_candidate_evidence(raw,42,unit,details)["observed_bases"],["MAIN_PID","CONTROL_GROUP"])
+        for raw in ("0::"+group+"-other","2:cpu:"+group,"invalid:"+group):
+            self.assertEqual(ev.service_candidate_evidence(raw,43,unit,details)["status"],"UNVERIFIED")
+        self.assertEqual(ev.service_candidate_evidence("0::"+group,42,"other.service",details)["status"],"UNVERIFIED")
+        self.assertEqual(ev.service_candidate_evidence("",42,unit,{"status":"UNVERIFIED"})["observed_bases"],[])
+
+    def test_service_recheck_scope_cache(self):
+        unit="example.service"
+        rows=[{"pid":42,"cgroup":{"value":"0::/system.slice/"+unit},
+               "links":[{"kind":"service","unit":unit,"scope":scope} for scope in ("system","user")]} for _ in range(2)]
+        with patch.object(ev.sa,"unit_details",return_value={"status":"UNVERIFIED"}) as inspect:
+            result=ev.recheck_runtime_services(rows)
+        self.assertEqual(inspect.call_count,2)
+        self.assertEqual(result["units_observed"],2)
+        self.assertFalse(result["complete"])
+        self.assertTrue(all(link["service_evidence"]["ownership"]=="UNVERIFIED" for row in rows for link in row["links"]))
+
 if __name__=="__main__": unittest.main()
