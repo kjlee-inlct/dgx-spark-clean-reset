@@ -95,3 +95,10 @@ Prior HEAD ac3082d162178898c180be3f576f2c46d68e0c2c CI 47058897686 SUCCESS. Sele
 ## WP1-05 mount correlation increment
 
 Prior HEAD b3f061445bedae50a856cb2f10481ee63a8f5290 CI 47063570525 SUCCESS. FD mount ID and stable PID attribution 87a01b1b34ee6e5c645e5856dff7ae0eb6f00a28, mountinfo correlation 1576007758aa896c3230b6192177999a61086166, tests 289dfcb6436421a563cb809fc5648fd1987c9055 (push CI 47217595132 SUCCESS), matrix 0a7d546be55692391ed43b49ef5f2400d953f89e. Mount ID/device/PID lifetime/namespace correlation is observational only; cached snapshots, mount reuse, same-inode reopen and actual host backing path remain unresolved. Next: cgroup/exact Docker attribution and shared error accounting, then bound report size and retest affected Wizard menus. No field acceptance or cleanup authorization, no version bump.
+
+
+### WP1-A runtime ownership candidate observation (2026-12-04)
+
+- FUNC-002/018/020/022/023: exact 64-character Docker ID and independent MainPID/cgroup candidate bases (1f71d969, ea07c25c); process lifetime and namespace snapshots (6aeecb0a, ba3ac363); candidate-only container reinspection and daemon drift (ebac104c, 70a0538f); systemd MainPID/ControlGroup candidates and scope cache (1dbf65e0, 44ef55b1); PID identity stability and malformed input regression (1bfb5765, 9b6f55c9).
+- Exact source/test HEAD 9b6f55c92ac9c14816ee027cd1d3c99303f80cde push CI 47244666008 SUCCESS. Field NOT_RUN; no local DGX execution. Source increment complete, ownership/evidence acceptance PARTIAL; E-02/E-03/E-07 remain open. Separate observations do not exclude same-PID restart, transient drift, missed services or remote daemon PID scope mismatch. WP2 owns further startup provenance and ownership validation. No global writer fence or authorization changes; v0.9.6 FEATURE_FREEZE remains.
+- Next WP1-B: aggregate shared scan errors once, separate target-specific failures, report explicit coverage denominators; preserve existing schema/consumers. WP1-C handles duplication and LSOF budget.
