@@ -119,6 +119,12 @@ def summarize(data):
                 "note":"Per-path counts; hardlinks may repeat the same observation."}
     if isinstance(data.get("shared_scan"),dict):
         out["shared_scan"]=data["shared_scan"]
+    if isinstance(data.get("observation_coverage"),dict):
+        out["observation_coverage"]=data["observation_coverage"]
+    if "fresh_blockers" in out:
+        total=len(data.get("fresh_intent",{}).get("blockers",[]))
+        shown=len(out["fresh_blockers"])
+        out["fresh_blockers_coverage"]={"total":total,"shown":shown,"omitted":total-shown}
     return out
 
 def error_record(exc):
