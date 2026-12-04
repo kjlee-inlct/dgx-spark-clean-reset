@@ -144,3 +144,10 @@ No new privileged observation, cleanup, container stop, Docker restart, deletion
 
 - Prior HEAD b3f061445bedae50a856cb2f10481ee63a8f5290 push CI 47063570525 SUCCESS.
 - FUNC-003/006/007/018/022: 87a01b1b34ee6e5c645e5856dff7ae0eb6f00a28 adds FD mount ID and stable PID attribution; 1576007758aa896c3230b6192177999a61086166 adds mountinfo parser and lifetime-checked namespace-local correlation; 289dfcb6436421a563cb809fc5648fd1987c9055 adds parser, mismatched device and namespace drift fixtures. Mount source is not proof of host backing path. Cached mount tables and separately sampled FD data cannot establish atomic mount identity, mount ID reuse or host/container ownership. E-03 remains PARTIAL, field NOT_RUN; authorization BLOCKED. No version or destructive scope change.
+
+
+### WP1-A runtime ownership candidate observation (2026-12-04)
+
+- FUNC-002/018/020/022/023: exact 64-character Docker ID and independent MainPID/cgroup candidate bases (1f71d969, ea07c25c); process lifetime and namespace snapshots (6aeecb0a, ba3ac363); candidate-only container reinspection and daemon drift (ebac104c, 70a0538f); systemd MainPID/ControlGroup candidates and scope cache (1dbf65e0, 44ef55b1); PID identity stability and malformed input regression (1bfb5765, 9b6f55c9).
+- Exact source/test HEAD 9b6f55c92ac9c14816ee027cd1d3c99303f80cde push CI 47244666008 SUCCESS. Field NOT_RUN; no local DGX execution. Source increment complete, ownership/evidence acceptance PARTIAL; E-02/E-03/E-07 remain open. Separate observations do not exclude same-PID restart, transient drift, missed services or remote daemon PID scope mismatch. WP2 owns further startup provenance and ownership validation. No global writer fence or authorization changes; v0.9.6 FEATURE_FREEZE remains.
+- Next WP1-B: aggregate shared scan errors once, separate target-specific failures, report explicit coverage denominators; preserve existing schema/consumers. WP1-C handles duplication and LSOF budget.
