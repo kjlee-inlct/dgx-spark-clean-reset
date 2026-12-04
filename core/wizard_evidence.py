@@ -379,6 +379,12 @@ def process_identity(p):
             "mount_namespace":safe_call(os.readlink,p/"ns/mnt")}
 
 
+def process_identity_stable(before,after):
+    return (before==after and type(before.get("start_time")) is int
+            and before["start_time"]>=0
+            and all(isinstance(before.get(k),str) and before[k] for k in ("pid_namespace","mount_namespace")))
+
+
 def recheck_runtime_containers(docker, candidates):
     """Bound reinspection to matched exact IDs; snapshot comparison is not ownership."""
     initial=docker.get("daemon")
@@ -460,9 +466,7 @@ def runtime_report(config):
             cgroup=sa.read(p/"cgroup")
             links=process_links(cgroup.get("value",""),containers,units,int(p.name))
             after=process_identity(p)
-            stable=(before==after and before["start_time"] is not None
-                    and all(isinstance(before[k],str) and before[k] for k in ("pid_namespace","mount_namespace"))
-                    and not isinstance(before["start_time"],dict))
+            stable=process_identity_stable(before,after)
             if cgroup.get("status")!="OBSERVED": process_errors.append({"pid":p.name,"source":"cgroup",**cgroup})
             if not stable:
                 process_errors.append({"pid":p.name,"source":"process_identity","status":"UNVERIFIED"})
