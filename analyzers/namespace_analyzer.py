@@ -187,8 +187,22 @@ def observe_many(targets):
         invalid[name]={"status":"UNVERIFIED","error":error}
     for name,row in invalid.items():
         results[name]={**row,"complete":False,"authorization":"BLOCKED"}
-    return {"targets":[{"path":str(raw),"evidence":results[str(raw)]} for raw in targets],
-            "shared_scan":batch["shared_scan"],"started_at":started,
+    target_rows=[{"path":str(raw),"evidence":results[str(raw)]} for raw in targets]
+    shared_summary=batch["shared_scan"]
+    coverage={"selected_paths":len(target_rows),"distinct_paths":len(results),
+              "valid_paths":len(batch["targets"]),"invalid_paths":len(invalid),
+              "status_counts":dict(Counter(r["evidence"]["status"] for r in target_rows)),
+              "target_identity_drift_count":sum(r["status"]=="TARGET_DRIFT" for r in results.values()),
+              "lsof_status_counts":dict(Counter(r.get("lsof",{}).get("status","NOT_RUN") for r in results.values())),
+              "namespace_scope":{"pids_seen":ns.get("pids_seen"),"pids_read":ns.get("pids_read"),
+                                 "error_counts":ns.get("error_counts"),"complete":False},
+              "mountinfo_cached_error_events":sum("error" in v for v in mount_cache.values()),
+              "docker_status":containers.get("status","UNVERIFIED"),
+              "shared_scan_status":"OBSERVED" if shared_summary is not None else "NOT_RUN",
+              "complete":False,
+              "note":"Path counts and shared PID/namespace observations have different denominators; not an atomic snapshot."}
+    return {"targets":target_rows,
+            "shared_scan":shared_summary,"observation_coverage":coverage,"started_at":started,
             "finished_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "effective_uid":os.geteuid(),"scope":"visible PID namespace",
             "complete":False,"authorization":"BLOCKED"}
