@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 MODES=("custom","docker-only","ple-only","keep-models","full")
-PROTECTED=re.compile(r"(^|[/_.:-])(nvidia|dgx|nvcr|containerd|systemd|ssh|networkmanager|docker|dashboard|portainer)([/_.:-]|$)",re.I)
+PROTECTED=re.compile(r"(^|[/_.:-])(nvidia|dgx|nvcr|containerd|systemd|ssh|networkmanager|docker|dashboard|portainer|open[-_]webui)([/_.:-]|$)",re.I)
 DEFAULT={"schema":1,"protected_targets":[]}
 
 def load_config(path=None):
@@ -15,13 +15,24 @@ def load_config(path=None):
         raise ValueError("invalid protected_targets")
     return data
 
+def protection_reasons(kind,target,details,config):
+    """Expose rule provenance without disclosing label or environment values."""
+    reasons=[]
+    if target in config["protected_targets"]: reasons.append({"rule":"EXACT_TARGET"})
+    if kind=="network" and details.get("Name") in ("bridge","host","none"):
+        reasons.append({"rule":"DEFAULT_NETWORK"})
+    cfg=details.get("Config") or {}
+    labels=details.get("Labels") or cfg.get("Labels") or {}
+    names=[("target",target),("name",details.get("Name") or ""),("config_image",cfg.get("Image") or "")]
+    names.extend(("repo_tag",x) for x in details.get("RepoTags") or [])
+    names.extend(("label_key",str(k)) for k in labels)
+    names.extend(("label_value",str(v)) for v in labels.values())
+    for source,value in names:
+        match=PROTECTED.search(value)
+        if match:
+            row={"rule":"DEFAULT_PATTERN","source":source,"token":match.group(2).lower()}
+            if row not in reasons: reasons.append(row)
+    return reasons
+
 def protect(kind,target,details,config):
-    if target in config["protected_targets"]: return "PROTECTED"
-    if kind=="network" and details.get("Name") in ("bridge","host","none"): return "PROTECTED"
-    labels=details.get("Labels") or details.get("Config",{}).get("Labels") or {}
-    names=[target,details.get("Name") or "",details.get("Config",{}).get("Image") or ""]
-    names.extend(details.get("RepoTags") or [])
-    names.extend(str(k) for k in labels)
-    names.extend(str(v) for v in labels.values())
-    if any(PROTECTED.search(n) for n in names): return "PROTECTED"
-    return "REVIEW_REQUIRED"
+    return "PROTECTED" if protection_reasons(kind,target,details,config) else "REVIEW_REQUIRED"

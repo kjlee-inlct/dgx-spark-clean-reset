@@ -8,9 +8,14 @@ import manager as m
 import reset_plan as rp
 
 def discover():
-    data=json.loads(m.run(["conda","info","--json"],True).stdout)
+    try:
+        data=json.loads(m.run(["conda","info","--json"],True).stdout)
+    except FileNotFoundError as exc:
+        if exc.filename!="conda": raise
+        return {"status":"NOT_AVAILABLE","environments":[],"authorization":"BLOCKED",
+                "note":"Conda executable not found on PATH; Python/venv not assessed. No environment changes."}
     base=data.get("root_prefix"); active=data.get("active_prefix")
-    return {"environments":[{"path":p,"status":"PROTECTED" if p in (base,active) else "REVIEW_REQUIRED",
+    return {"status":"OBSERVED","environments":[{"path":p,"status":"PROTECTED" if p in (base,active) else "REVIEW_REQUIRED",
             "metadata_present":(Path(p)/"conda-meta/history").is_file()} for p in data.get("envs",[])],
             "authorization":"BLOCKED","note":"No environment changes."}
 

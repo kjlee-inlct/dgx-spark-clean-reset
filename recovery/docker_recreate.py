@@ -22,7 +22,8 @@ def container_contract(d):
 
 def network_contract(d):
     blockers=[]
-    if d.get("Name") in ("bridge","host","none") or d.get("Containers"): blockers.append("default or attached network")
+    if d.get("Name") in ("bridge","host","none"): blockers.append("default network protected")
+    if d.get("Containers"): blockers.append("attached container dependency")
     if d.get("Driver")!="bridge" or d.get("Scope")!="local": blockers.append("non-local bridge")
     if d.get("Ingress") or d.get("ConfigOnly") or d.get("Options") or d.get("EnableIPv6"): blockers.append("custom network configuration")
     return {"kind":"network","id":d.get("Id"),"name":d.get("Name"),"blockers":blockers,
@@ -32,7 +33,7 @@ def network_contract(d):
 def inspect(kind,target):
     m.docker_command(kind,target)
     rows=json.loads(m.run(m.DOCKER+[kind,"inspect",target],True).stdout)
-    if len(rows)!=1: raise ValueError("ambiguous target")
+    if len(rows)!=1 or rows[0].get("Id")!=target: raise ValueError("ambiguous or mismatched target")
     return (container_contract if kind=="container" else network_contract)(rows[0])
 
 def main():

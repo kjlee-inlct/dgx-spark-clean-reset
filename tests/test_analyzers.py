@@ -18,6 +18,8 @@ class AnalyzerTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             p=Path(d); (p/"1").mkdir(); (p/"2").mkdir()
             (p/"1"/"maps").write_text("1000-2000 r--s 00000000 08:01 42 /tmp/a.ple\n")
+            for number in (1,2):
+                (p/str(number)/"stat").write_text(f"{number} (fixture) S "+"0 "*18+f"{number} 0\n")
             a=scan(p)
             self.assertEqual(len(a["matches"]),1)
             self.assertEqual(len(a["errors"]),1)

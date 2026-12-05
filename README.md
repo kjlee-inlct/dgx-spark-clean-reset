@@ -24,3 +24,8 @@ python3 -m unittest discover -s tests -v
 과거 사용법: V03–V08, V091–V094 in docs/. 최신 안전 계약 우선.
 reports/, backups/, logs/, sessions/에는 비밀값이 포함될 수 있으므로 공유/커밋 금지. config.conf는 설명용; config.example.json은 Wizard 보호 설정.
 실제 Docker/DGX 검증 NOT_RUN. 전체 초기화 BLOCKED. Production NOT_CERTIFIED.
+
+## Field review continuation (Wizard-first)
+- [Current candidate matrix](docs/WIZARD-CANDIDATE-MATRIX.md): all UX/FUNC items and source vs field acceptance.
+- [Wizard evidence workflow](docs/WIZARD-EVIDENCE-20261202.md): use menus 10 → 09 → 11 → Docker/service review → 14/15 intent → 16–18 as relevant. Existing reports and backups are local and private. New automatic reports have local SHA256 sidecars.
+- Menu 09 offers an explicitly confirmed privileged read-only child; inspect/trust the checkout before consenting. Root coverage is not global quiescence. Recovery/discard intent reports are not executable plans. Actual apply scope and safety contract are unchanged.

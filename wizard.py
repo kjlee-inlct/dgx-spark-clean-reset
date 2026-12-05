@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from core import inventory,planner,engine,session,workbench
+from core import inventory,planner,engine,session,workbench,wizard_evidence
 from core.policy import load_config,MODES
 import reset_plan as rp
 
@@ -41,10 +41,14 @@ def main():
     a=sub.add_parser("plan"); a.add_argument("output"); a.add_argument("--mode",choices=MODES,default="custom"); a.add_argument("--target",nargs=2,action="append",required=True)
     a=sub.add_parser("execute"); a.add_argument("plan"); a.add_argument("--session",required=True); a.add_argument("--backup"); a.add_argument("--data-backup"); a.add_argument("--apply",action="store_true"); a.add_argument("--resume",action="store_true")
     a=sub.add_parser("status"); a.add_argument("session")
+    a=sub.add_parser("namespace-observe"); a.add_argument("targets",nargs="+")
     a=p.parse_args()
     try:
         config=load_config(a.config)
-        if a.action=="inventory": rp.save(a.output,inventory.collect(config))
+        if a.action=="namespace-observe":
+            if any(not Path(x).is_absolute() for x in a.targets): raise ValueError("absolute paths required")
+            workbench.show(wizard_evidence.target_report(a.targets))
+        elif a.action=="inventory": rp.save(a.output,inventory.collect(config))
         elif a.action=="review": rp.save(a.output,workbench.review(config))
         elif a.action=="gate": workbench.show(workbench.plan_review(rp.load(a.plan),config,a.backup,a.data_backup))
         elif a.action=="plan": rp.save(a.output,planner.build(a.mode,[tuple(x) for x in a.target],config))

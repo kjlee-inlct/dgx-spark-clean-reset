@@ -22,3 +22,6 @@
 
 ## v0.9.6 (NOT_RUN)
 별도 시험 파일 및 다른 파일시스템 백업으로 quarantine/restore/purge 시험. 열린 mmap/FD 차단, 실제 disk delta 및 복원 hash 확인. 운영 PLE 삭제 금지 권고. Cache는 재생성 시험 필요.
+
+## WP1-D read-only 재수용 준비 (NOT_RUN)
+[WP1-FIELD-REACCEPTANCE.md](WP1-FIELD-REACCEPTANCE.md)의 Wizard 절차 및 판정 기준을 우선 적용한다. [WP1-INTEGRATION-ACCEPTANCE.md](WP1-INTEGRATION-ACCEPTANCE.md)의 CI 근거는 실장비 수용과 별개이다. 관리자 관측은 메뉴의 명시적 OBSERVE 동의만 허용하며, 기존 파괴적 시험 및 --apply는 별도 승인 대상이다. E-01~E-10 OPEN, NOT_CERTIFIED / BLOCKED / execution_plan false 유지.
