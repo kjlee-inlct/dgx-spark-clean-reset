@@ -127,3 +127,10 @@ Prior HEAD b3f061445bedae50a856cb2f10481ee63a8f5290 CI 47063570525 SUCCESS. FD m
 - Regression `abf46644849bd7299acb59471bbcfd979147e8ca`: CI 47481786032 SUCCESS, actual logs 173 tests OK (10 dedicated). Follow-up `f610f6435d5f869e717c5c5a451b16c5af813ac3`: CI 47485254697 SUCCESS, Job 145565298090 actual logs 176 tests OK (13 dedicated), including duplicate path denominator, ordinary/privileged independence and missing/drifted field scope. WP1-C-1 SOURCE_CI_PASS; field NOT_RUN.
 - Scope: FUNC-003/005/022 and UX-002 only; existing Candidate IDs and E-01–E-10 unchanged. No global writer claim. The deadline bounds LSOF invocation budgets, not total observation runtime.
 - Next WP1-C-2: inspect all Wizard tests and report persistence/consumers (02/09/14/15/16–18/V/L, standalone CLI, nested ordinary/privileged); fix compatibility contract before WP1-C-3 compact resolver. WP1-C overall PARTIAL; WP1-D and WP2–WP6 pending. v0.9.6 FEATURE_FREEZE / SOURCE_ONLY; overall NOT_CERTIFIED, authorization BLOCKED, execution_plan false, global_writer_fence UNVERIFIED, production_release BLOCKED, user_cleanup NOT_RUN.
+
+
+### WP1-C-2 compatibility review (2026-12-05)
+
+- Reviewed 73 existing Wizard/Field/acceptance test methods and production JSON consumer paths, including shell baseline workflows. Design contract: [WP1C-COMPACT-REPORT-CONTRACT.md](WP1C-COMPACT-REPORT-CONTRACT.md), commit `c68237b773faf175151baf7ffec2b38d67453324`.
+- WP1-C-2 DESIGN_REVIEW_COMPLETE; WP1-C-3 implementation pending. Restrict codec to Wizard observation report persistence, verify checksum before resolving, preserve legacy and logical digest, isolate ordinary/privileged scopes. Generic execution-plan and backup readers unchanged. CI for design documentation to be checked separately.
+- No DGX field acceptance or change to existing Candidate IDs/E-01–E-10. WP1-C PARTIAL; existing safety contract unchanged.
