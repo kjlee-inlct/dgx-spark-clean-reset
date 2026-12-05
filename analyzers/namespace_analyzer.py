@@ -8,6 +8,7 @@ import sys
 from collections import Counter
 import datetime
 import time
+import math
 import subprocess
 import stat
 import re
@@ -118,8 +119,16 @@ def lsof_observation(target,timeout=LSOF_TARGET_TIMEOUT):
     try:
         result=subprocess.run(["lsof","-t","--",str(target)],env=m.ENV,
                               capture_output=True,text=True,timeout=timeout,check=False)
-    except subprocess.TimeoutExpired:
-        return {"status":"TIMEOUT","pids":[],"complete":False}
+    except subprocess.TimeoutExpired as exc:
+        # TimeoutExpired output can be bytes even with text=True.
+        def decoded(value):
+            return value.decode("utf-8",errors="replace") if isinstance(value,bytes) else (value or "")
+        stdout=decoded(exc.stdout)
+        # An interrupted last line may be a truncated PID. Accept only complete lines.
+        lines=stdout.splitlines() if stdout.endswith("\n") else stdout.split("\n")[:-1]
+        pids=sorted({int(x) for x in lines if x.isascii() and x.isdecimal() and int(x)>0})
+        return {"status":"TIMEOUT","pids":pids,"stderr":decoded(exc.stderr).strip(),
+                "partial_stdout":stdout,"complete":False}
     except (OSError,subprocess.SubprocessError) as exc:
         return {"status":"UNVERIFIED","error":str(exc),"pids":[],"complete":False}
     lines=result.stdout.split()
@@ -167,6 +176,11 @@ def observe(target):
 
 def observe_many(targets,lsof_budget=LSOF_BATCH_BUDGET):
     """Read-only batch observation with isolated target failures and shared scope."""
+    if (type(lsof_budget) not in (int,float) or lsof_budget<0
+            or (isinstance(lsof_budget,float) and not math.isfinite(lsof_budget))):
+        raise ValueError("LSOF budget must be a finite nonnegative number")
+    lsof_budget=min(lsof_budget,LSOF_BATCH_BUDGET)
+    targets=list(targets)
     started=datetime.datetime.now(datetime.timezone.utc).isoformat()
     valid=[]; invalid={}
     for raw in targets:
