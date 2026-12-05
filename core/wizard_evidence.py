@@ -17,7 +17,7 @@ import manager as m
 import reset_plan as rp
 from analyzers import storage_discovery as sd, namespace_analyzer as ns, system_analyzer as sa
 from cleanup import cache_cleanup
-from core import inventory
+from core import inventory, compact_report
 from recovery import docker_recreate
 
 def report_dir():
@@ -29,7 +29,7 @@ def report_dir():
 
 def save_report(label,data):
     p=report_dir()/(label+"-"+datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]+".json")
-    rp.save(p,data)
+    rp.save(p,compact_report.compact(data))
     with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
     sidecar=p.with_suffix(p.suffix+".sha256")
     fd=os.open(sidecar,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -52,7 +52,10 @@ def load_report(path):
         expected=sidecar.read_text().strip()
         if expected!=digest: raise ValueError("report checksum mismatch")
         status="LOCAL_HASH_MATCH"
-    return json.loads(raw),{"path":str(p),"file_sha256":digest,"integrity":status}
+    doc=compact_report.strict_json(raw)
+    if compact_report.is_compact(doc) and status!="LOCAL_HASH_MATCH":
+        raise ValueError("compact report requires checksum")
+    return compact_report.resolve(doc),{"path":str(p),"file_sha256":digest,"integrity":status}
 
 def summarize(data):
     """Short, actionable terminal summary. Full private evidence stays in the report."""
