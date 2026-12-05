@@ -49,7 +49,7 @@ def slots(doc):
 
 def compact(doc):
     if is_compact(doc): raise ValueError("already compact report")
-    body=copy.deepcopy(doc)
+    body=json.loads(json.dumps(doc))
     tables={}
     for scope,group in scopes(body):
         groups={}
@@ -69,7 +69,11 @@ def compact(doc):
         if table: tables[scope]=table
     if not tables: return doc
     out={MARKER:1,"document":body,"shared":tables,"logical_digest":rp.digest(doc)}
-    return out if serialized_size(out)<serialized_size(doc) else doc
+    if serialized_size(out)>=serialized_size(doc): return doc
+    # Never persist a compact representation that this version cannot restore.
+    if rp.digest(resolve(out))!=rp.digest(doc):
+        raise ValueError("compact encoder round-trip mismatch")
+    return out
 
 def resolve(doc):
     if not is_compact(doc): return doc
@@ -90,7 +94,9 @@ def resolve(doc):
             value=parent[key]
             if not isinstance(value,dict) or "$ref" not in value: continue
             ref=value["$ref"]
-            if set(value)!={"$ref"} or not isinstance(ref,str) or not ref.startswith(f"{scope}:{field}:"):
+            prefix=f"{scope}:{field}:"
+            if (set(value)!={"$ref"} or not isinstance(ref,str) or not ref.startswith(prefix)
+                    or not ref[len(prefix):].isascii() or not ref[len(prefix):].isdecimal()):
                 raise ValueError("invalid compact reference scope or field")
             item=table.get(ref)
             if not isinstance(item,dict) or set(item)!={"field","value"} or item["field"]!=field or type(item["value"]) is not typ:
