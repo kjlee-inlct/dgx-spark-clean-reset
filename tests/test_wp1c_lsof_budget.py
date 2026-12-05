@@ -1,5 +1,6 @@
 """WP1-C deterministic LSOF regression; no real proc, Docker or subprocess."""
 import subprocess
+from core import field_evidence as field
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -96,3 +97,64 @@ class LsofBudgetTests(unittest.TestCase):
             result=ns.lsof_observation("/tmp/fixture",0)
         runner.assert_not_called()
         self.assertEqual(result["status"],"NOT_RUN")
+
+    def test_duplicate_selection_coverage(self):
+        path="/tmp/wp1c-duplicate"
+        identity=[1,2,3,4]
+        row={"mapping":{"matches":[],"fd_matches":[]},"identity":identity,
+             "identity_after":identity,"identity_status":"MATCHED","identity_error":None}
+        with patch.object(ns,"scan_many",return_value={"targets":{path:row},"invalid":{},"shared_scan":{}}), \
+             patch.object(ns,"namespaces",return_value={"complete":False}), \
+             patch.object(ns,"docker_pids",return_value=[]), \
+             patch.object(ns,"file_identity",return_value=identity), \
+             patch.object(ns.subprocess,"run") as runner:
+            result=ns.observe_many(iter([path,path]),0)
+        runner.assert_not_called()
+        coverage=result["observation_coverage"]
+        self.assertEqual([r["path"] for r in result["targets"]],[path,path])
+        self.assertEqual(coverage["selected_paths"],2)
+        self.assertEqual(coverage["distinct_paths"],1)
+        self.assertEqual(coverage["valid_paths"],1)
+        self.assertEqual(coverage["invalid_paths"],0)
+        self.assertEqual(coverage["status_counts"],{"UNVERIFIED":2})
+        self.assertEqual(coverage["lsof_status_counts"],{"NOT_RUN":1})
+
+    def test_field_scope_independence(self):
+        path="/tmp/wp1c-scope"
+        identity=[1,2,3,4]
+        row={"path":path,"device":1,"inode":2,"bytes":3,"mtime_ns":4}
+        def doc(uid,status,pids):
+            lsof={"status":status,"pids":pids,"complete":False}
+            mapping={"matches":[],"fd_matches":[],"errors":[]}
+            evidence={"identity":identity,"mapping":mapping,"lsof":lsof,
+                      "namespaces":{"errors":[]},"containers":{"status":"OBSERVED"},
+                      "status":ns.observation_status(mapping,lsof)}
+            return {"effective_uid":uid,"targets":[{"path":path,"evidence":evidence}]}
+        ordinary=doc(1001,"TIMEOUT",[])
+        privileged=doc(0,"NOT_RUN",[])
+        with patch.object(field,"exact_identity",return_value=identity):
+            result=field.target_result(row,ordinary,privileged)
+            self.assertEqual([e["status"] for e in result["observations"]],["UNVERIFIED","UNVERIFIED"])
+            self.assertEqual([e["effective_uid"] for e in result["observations"]],[1001,0])
+            self.assertEqual([e["source"] for e in result["observations"]],["ordinary","privileged"])
+            positive=doc(0,"TIMEOUT",[42])
+            result=field.target_result(row,ordinary,positive)
+            self.assertEqual([e["status"] for e in result["observations"]],["UNVERIFIED","IN_USE_OBSERVED"])
+            self.assertEqual(result["writer_fence"],"UNVERIFIED")
+            self.assertEqual(result["authorization"],"BLOCKED")
+            self.assertEqual(ordinary["targets"][0]["evidence"]["lsof"]["pids"],[])
+
+    def test_field_missing_or_drifted_scope(self):
+        path="/tmp/wp1c-scope"
+        identity=[1,2,3,4]
+        row={"path":path,"device":1,"inode":2,"bytes":3,"mtime_ns":4}
+        evidence={"identity":identity,"status":"TARGET_DRIFT",
+                  "mapping":{"matches":[],"fd_matches":[],"errors":[]},
+                  "lsof":{"status":"TIMEOUT","pids":[42]}}
+        ordinary={"effective_uid":1001,"targets":[{"path":path,"evidence":evidence}]}
+        privileged={"effective_uid":0,"targets":[]}
+        with patch.object(field,"exact_identity",return_value=identity):
+            result=field.target_result(row,ordinary,privileged)
+        self.assertEqual([e["status"] for e in result["observations"]],["IDENTITY_UNVERIFIED","UNVERIFIED"])
+        self.assertEqual(result["writer_fence"],"UNVERIFIED")
+        self.assertEqual(result["authorization"],"BLOCKED")
