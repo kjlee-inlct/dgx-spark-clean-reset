@@ -135,6 +135,14 @@ def lsof_observation(target,timeout=LSOF_TARGET_TIMEOUT):
     return {"status":status,"returncode":result.returncode,"pids":pids,"stderr":result.stderr.strip(),
             "complete":False}
 
+def observation_status(mapping,lsof):
+    """Positive evidence wins; skipped or failed LSOF is not negative evidence."""
+    if mapping["matches"] or mapping["fd_matches"] or lsof.get("pids"):
+        return "IN_USE_OBSERVED"
+    if lsof.get("status")!="NOT_OBSERVED":
+        return "UNVERIFIED"
+    return "NOT_OBSERVED"
+
 def observe(target):
     p=Path(target)
     if not p.is_absolute() or p.resolve()!=p: raise ValueError("canonical absolute file required")
@@ -149,7 +157,7 @@ def observe(target):
     except Exception as e: containers={"status":"UNVERIFIED","error":str(e)}
     s=p.stat()
     after=(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns)
-    status="IN_USE_OBSERVED" if evidence["matches"] or evidence["fd_matches"] or lsof.get("pids") else "NOT_OBSERVED"
+    status=observation_status(evidence,lsof)
     if before!=after: status="TARGET_DRIFT"
     return {"status":status,"target":str(p),"identity":list(before),"namespaces":ns,
             "captured_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),"effective_uid":os.geteuid(),
@@ -182,7 +190,7 @@ def observe_many(targets,lsof_budget=LSOF_BATCH_BUDGET):
             "status":"NOT_RUN","reason":"LSOF_BUDGET_EXHAUSTED","pids":[],"complete":False}
         mapping=row["mapping"]
         correlate_fd_mounts(mapping,ns,cache=mount_cache)
-        status="IN_USE_OBSERVED" if mapping["matches"] or mapping["fd_matches"] or lsof.get("pids") else "NOT_OBSERVED"
+        status=observation_status(mapping,lsof)
         after=None
         try: after=file_identity(name)
         except (OSError,ValueError) as exc: row["identity_error"]=scan_error("target","identity final",exc)
